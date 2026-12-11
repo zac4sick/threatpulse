@@ -463,7 +463,8 @@ def build(prev: dict | None = None, env: dict | None = None, prev_iocs: list | N
     breaches = _safe("Have I Been Pwned", fetch_hibp, prev.get("breaches", []), status)
     breach_feed = breach_feeds.collect(lambda u: http_get(u), prev.get("breach_feed"), breaches, status)
     all_iocs = ioc_feeds.collect(lambda u: http_get(u, timeout=60), http_post, http_post_form,
-                                 env.get("ABUSECH_AUTH_KEY"), prev_iocs or [], int(env.get("IOC_DAYS", 7)), status)
+                                 env.get("ABUSECH_AUTH_KEY"), prev_iocs or [], int(env.get("IOC_DAYS", 7)), status,
+                                 http_get_auth=lambda u, h: http_get(u, headers=h, timeout=60))
     ioc_sum = ioc_feeds.summary(all_iocs)
 
     # Trends ---------------------------------------------------------------

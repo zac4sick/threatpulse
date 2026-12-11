@@ -175,7 +175,8 @@ def merge(records: list[dict], prev: list[dict], days: int, now: datetime | None
 
 
 def collect(http_get, http_post_json, http_post_form, auth_key: str | None, prev: list[dict], days: int,
-            status: dict) -> list[dict]:
+            status: dict, http_get_auth=None) -> list[dict]:
+    """http_get_auth(url, headers) is a GET that sends headers (URLhaus "recent" is GET-only)."""
     fresh: list[dict] = []
 
     def run(name, fn):
@@ -184,14 +185,15 @@ def collect(http_get, http_post_json, http_post_form, auth_key: str | None, prev
             fresh.extend(got)
             status[name] = {"ok": True, "seconds": 0, "records": len(got)}
         except Exception as e:
-            log.warning("IOC source %s failed: %s", name, type(e).__name__)
-            status[name] = {"ok": False, "error": type(e).__name__}
+            code = getattr(e, "code", None)  # HTTP status, never the request (which carries the key)
+            log.warning("IOC source %s failed: %s %s", name, type(e).__name__, code or "")
+            status[name] = {"ok": False, "error": f"HTTP {code}" if code else type(e).__name__}
 
     run("abuse.ch Feodo Tracker", lambda: from_feodo(json.loads(http_get(FEODO))))
     if auth_key:
         hdr = {"Auth-Key": auth_key}
         run("abuse.ch ThreatFox", lambda: from_threatfox(json.loads(http_post_json(THREATFOX, {"query": "get_iocs", "days": 1}, hdr))))
-        run("abuse.ch URLhaus", lambda: from_urlhaus(json.loads(http_post_form(URLHAUS, {}, hdr))))
+        run("abuse.ch URLhaus", lambda: from_urlhaus(json.loads(http_get_auth(URLHAUS, hdr))))
         run("abuse.ch MalwareBazaar", lambda: from_bazaar(json.loads(http_post_form(BAZAAR, {"query": "get_recent", "selector": "time"}, hdr))))
     return merge(fresh, prev, days)
 

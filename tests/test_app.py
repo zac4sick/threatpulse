@@ -93,6 +93,9 @@ def offline(monkeypatch):
             raise OSError("HTTP Error 404: Not Found")
         if "nuclei-templates" in url:
             return NUCLEI
+        if "urlhaus-api" in url:
+            assert headers and headers.get("Auth-Key") == "k"
+            return json.dumps(URLHAUS).encode()
         if "feodotracker" in url:
             return json.dumps(FEODO).encode()
         if "feed" in url:
@@ -115,8 +118,7 @@ def offline(monkeypatch):
 
     def fake_form(url, fields, headers=None, timeout=30):
         assert headers and headers.get("Auth-Key") == "k"
-        if "urlhaus" in url:
-            return json.dumps(URLHAUS).encode()
+        assert "urlhaus" not in url   # URLhaus recent is GET-only
         assert fields == {"query": "get_recent", "selector": "time"}
         return json.dumps(BAZAAR).encode()
     monkeypatch.setattr(pipeline, "http_post_form", fake_form)
