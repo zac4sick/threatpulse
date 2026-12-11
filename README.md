@@ -46,6 +46,10 @@ Indicators from ThreatFox, URLhaus, MalwareBazaar and Feodo Tracker are merged, 
 
 The **Threat actors** tab profiles ransomware groups with recent leak-site claims (claim counts, sectors, countries, documented TTPs and tools) and every MITRE ATT&CK group (aliases, techniques by tactic, software). Links between the two are exact name or alias matches only. The **exposure check** in Data breaches searches a company or domain across the claims and breach reports in the browser. Published as `data/groups.json` and `data/actors.json`; ATT&CK is re-read weekly.
 
+## Connections and history
+
+The **Connections** tab is an evidence-based graph linking CVEs, ransomware groups, ATT&CK groups, software, techniques, malware families and countries; every link shows its source and evidence, and nothing is inferred from timing. The Trends tab adds a year of daily history (claims, indicators, risk mix) and rising groups. Published as `data/graph.json` and `data/history.json`.
+
 ## Host free on GitHub Pages (recommended, no card needed)
 
 GitHub Actions runs the refresh every hour and publishes the site to GitHub Pages. Actions minutes are free for public repos.

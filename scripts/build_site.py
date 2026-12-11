@@ -49,7 +49,7 @@ def main(data: str, out: str, iocs: str | None = None) -> None:
     (out_dir / "data").mkdir()
     extra = Path(iocs) if iocs else None  # a folder of side datasets, or (older form) iocs.json itself
     if extra and extra.is_dir():
-        for name in ("iocs.json", "groups.json", "actors.json"):
+        for name in ("iocs.json", "groups.json", "actors.json", "graph.json", "history.json"):
             if (extra / name).exists():
                 shutil.copy2(extra / name, out_dir / "data" / name)
     elif extra and extra.exists():

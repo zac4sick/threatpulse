@@ -135,7 +135,9 @@ def parse_rl_groups(raw: list) -> dict[str, dict]:
                     if isinstance(items, list):
                         tools[_txt(cat, 40)] = [_txt(i, 50) for i in items][:12]
         url = g.get("url") or ""
-        out[norm(name)] = {"name": name, "altname": _txt(g.get("altname"), 60) if g.get("altname") not in (None, "None") else "",
+        cited = json.dumps([g.get("description"), g.get("ttps")])  # CVEs the profile itself cites
+        cves = sorted({c.upper() for c in re.findall(r"\bCVE-\d{4}-\d{4,7}\b", cited, re.I)})
+        out[norm(name)] = {"cves": cves[:30], "name": name, "altname": _txt(g.get("altname"), 60) if g.get("altname") not in (None, "None") else "",
                            "description": _sentences(g.get("description"), 4, 800), "first_seen": _txt(g.get("added_date"), 10),
                            "ttps": ttps[:40], "tools": tools,
                            "url": url if url.startswith("https://www.ransomware.live/") else ""}
@@ -173,6 +175,13 @@ def claim_history(victims: list[dict], prev_hist: dict, days: int = 90, now: dat
             cur.setdefault(v["group"], {}).setdefault(d, 0)
             cur[v["group"]][d] += 1
     window_start = min((d for g in cur.values() for d in g), default="9999")
+    canon = {norm(g): g for g in cur}
+    merged_prev: dict[str, dict[str, int]] = {}
+    for g, dates in (prev_hist or {}).items():  # fold old spellings into today's canonical name
+        tgt = canon.get(norm(g), g)
+        for d, n in dates.items():
+            merged_prev.setdefault(tgt, {})[d] = max(int(n), merged_prev.get(tgt, {}).get(d, 0))
+    prev_hist = merged_prev
     out: dict[str, dict[str, int]] = {}
     for g, dates in (prev_hist or {}).items():
         for d, n in dates.items():

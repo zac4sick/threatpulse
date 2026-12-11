@@ -42,6 +42,7 @@
       <a href="#outages" data-tab="outages">Outages <span class="count" id="cOut"></span></a>
       <a href="#intel" data-tab="intel">IOC search</a>
       <a href="#actors" data-tab="actors">Threat actors</a>
+      <a href="#graph" data-tab="graph">Connections</a>
       <a href="#trends" data-tab="trends">Trends</a>
       <a href="#sources" data-tab="sources">Sources</a>
     </nav>
@@ -192,6 +193,18 @@
     <div class="meta"><span id="acount" aria-live="polite"></span></div>
     <div id="alist"></div>
     <button class="btn more-btn" type="button" id="moreA" hidden>Show more</button>
+  </section>
+
+  <!-- Connections -->
+  <section class="panel" id="p-graph" aria-labelledby="h-graph" hidden>
+    <div class="ph"><div><h2 id="h-graph">Connections</h2><p>How vulnerabilities, ransomware groups, ATT&amp;CK actors, techniques and malware link up, with the source for every link.</p></div></div>
+    <div class="tools">
+      <label class="search"><span class="sr">Search the graph</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="gq" type="search" placeholder="CVE, group, technique, malware or country" autocomplete="off" spellcheck="false">
+      </label>
+    </div>
+    <div id="glist"></div>
   </section>
 
   <!-- Sources -->

@@ -203,7 +203,7 @@ details.more p{margin:6px 0}
 /* ---------- charts */
 .chart{width:100%;height:auto;display:block;margin-top:8px}
 .chart text{fill:var(--muted);font-size:11px}
-.chart rect.bar{fill:var(--p1)}
+.chart rect.col{fill:var(--p1)}
 .hbar{display:grid;grid-template-columns:150px 1fr 44px;gap:10px;align-items:center;font-size:13.5px;margin:7px 0}
 .hbar span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hbar svg{width:100%;height:10px}
@@ -277,3 +277,11 @@ footer{border-top:1px solid var(--line);margin-top:40px;padding:20px 0 40px;font
 .card.actor{border-left-color:var(--line)}
 .muted{color:var(--muted)}
 .expo small{display:block;color:var(--muted)}
+/* connections */
+.ego{width:100%;height:auto;max-height:380px;margin:8px 0}
+.ego line{stroke:var(--line);stroke-width:1.5}.ego line.strong{stroke:var(--muted)}
+.ego text{font-size:11px;fill:var(--ink)}.ego text.center{font-weight:700;font-size:13px}
+.ego .en{cursor:pointer}.ego .en:hover text,.ego .en:focus text{text-decoration:underline}
+.legend{display:flex;flex-wrap:wrap;gap:10px;font-size:12px;color:var(--muted);margin-bottom:8px}
+.legend span{display:inline-flex;align-items:center;gap:4px}.dotsvg{width:10px;height:10px}
+.tbl .linkbtn{text-align:left}

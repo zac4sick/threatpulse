@@ -43,7 +43,9 @@ THREATFOX = {"query_status": "ok", "data": [
     {"ioc": "http://evil.example/payload.exe", "ioc_type": "url", "threat_type": "payload_delivery",
      "malware_printable": "Lumma Stealer", "confidence_level": 100, "first_seen": TODAY + " 05:00:00 UTC"},
     {"ioc": "1.2.3.4:443", "ioc_type": "ip:port", "threat_type": "botnet_cc",
-     "malware_printable": "Cobalt Strike", "confidence_level": 50, "first_seen": TODAY + " 04:00:00 UTC"}]}
+     "malware_printable": "Cobalt Strike", "confidence_level": 50, "first_seen": TODAY + " 04:00:00 UTC"},
+    {"ioc": "9.9.9.9:80", "ioc_type": "ip:port", "threat_type": "botnet_cc", "malware_printable": "Akira",
+     "confidence_level": 80, "first_seen": TODAY + " 03:00:00 UTC", "tags": ["CVE-2026-0002", "akira"]}]}
 CVE_RECORD = {"cveMetadata": {"cveId": "CVE-2026-0001", "state": "PUBLISHED", "datePublished": TODAY + "T00:00:00Z",
                                "dateUpdated": TODAY + "T02:00:00Z", "assignerShortName": "fortinet"},
               "containers": {"cna": {
@@ -88,7 +90,7 @@ ATTACK = {"type": "bundle", "objects": [
     {"type": "relationship", "relationship_type": "uses", "source_ref": "intrusion-set--1", "target_ref": "attack-pattern--1"},
     {"type": "relationship", "relationship_type": "uses", "source_ref": "intrusion-set--1", "target_ref": "malware--1"}]}
 RL_GROUPS = [{"name": "akira", "altname": None, "added_date": "2023-04-26",
-              "description": "Akira <br> emerged in 2023.", "url": "https://www.ransomware.live/group/akira",
+              "description": "Akira <br> emerged in 2023 and exploits CVE-2026-0001 on firewalls.", "url": "https://www.ransomware.live/group/akira",
               "locations": [{"fqdn": "akiraxyz.onion", "slug": "http://akiraxyz.onion"}],
               "ttps": [{"tactic_name": "Initial Access", "techniques": [
                   {"technique_id": "T1133", "technique_name": "External Remote Services", "technique_details": "VPN creds"}]}],
@@ -241,7 +243,7 @@ def test_breaches_iocs_news(offline):
     assert full[("ipv4:port", "1.2.3.4:443")]["src"] == ["Feodo Tracker", "ThreatFox"]
     assert ("ipv4:port", "5.6.7.8:80") not in full                     # offline since 2022: expired
     assert all(i["confidence"] >= 75 for i in d["iocs"])               # overview sample
-    assert d["stats"]["iocs_total"] == 3
+    assert d["stats"]["iocs_total"] == 4
     assert d["news"][0]["south_asia"] and d["news"][0]["cves"] == ["CVE-2026-0001"]
 
 
@@ -374,3 +376,29 @@ def test_claim_history_keeps_older_days():
     now = datetime(2026, 1, 20, tzinfo=timezone.utc)
     h = actors.claim_history([{"group": "LockBit", "date": "2026-01-19"}, {"group": "LockBit", "date": "2026-01-19"}], prev, now=now)
     assert h == {"LockBit": {"2026-01-01": 4, "2026-01-19": 2}}                   # >90 days dropped
+
+
+def test_correlation_graph_has_evidence(offline):
+    d = pipeline.build({}, {"ABUSECH_AUTH_KEY": "k"})
+    g = d["_graph"]
+    edges = {(e[0], e[1], e[2]): e for e in g["edges"]}
+    e = edges[("rw:akira", "cve:CVE-2026-0001", "exploits")]
+    assert e[3] == "ransomware.live profile" and "cites CVE-2026-0001" in e[5]
+    assert edges[("mal:Akira", "cve:CVE-2026-0002", "exploits")][3] == "ThreatFox"   # IOC tag
+    assert edges[("mal:Akira", "sw:S1129", "same as")][3] == "name match"            # labelled, lower confidence
+    assert edges[("mal:Akira", "sw:S1129", "same as")][4] < e[4]
+    assert ("apt:G0121", "sw:S1129", "uses") in edges                                # ATT&CK
+    assert all(len(x) == 6 and x[3] for x in g["edges"])                             # every edge has a source
+    top = d["correlations"][0]
+    assert top["label"] == "CVE-2026-0001" and "CISA KEV" in top["sources"] and top["actors"] == ["akira"]
+
+
+def test_history_and_group_spellings():
+    from app import correlate
+    canon = correlate.canonical_groups([{"group": "thegentlemen"}], [{"group": "the gentlemen"}, {"group": "the gentlemen"}])
+    assert canon["thegentlemen"] == "the gentlemen"
+    now = datetime(2026, 3, 1, tzinfo=timezone.utc)
+    prev = {"days": {"2025-01-01": {"claims": 3}, "2026-02-01": {"claims": 7}}}
+    h = correlate.update_history(prev, now, {"x": {"2026-02-28": 4}}, [], [], [])
+    assert "2025-01-01" not in h["days"] and h["days"]["2026-02-01"]["claims"] == 7     # >1 year dropped, older kept
+    assert h["days"]["2026-02-28"]["claims"] == 4 and h["days"]["2026-03-01"]["risk"]["Critical"] == 0

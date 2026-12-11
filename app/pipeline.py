@@ -15,7 +15,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 
-from . import actors, breaches as breach_feeds, enrich, iocs as ioc_feeds, scoring, uptime
+from . import actors, breaches as breach_feeds, correlate, enrich, iocs as ioc_feeds, scoring, uptime
 
 log = logging.getLogger("threatpulse.pipeline")
 UA = "ThreatPulse/1.0 (open-source threat dashboard)"
@@ -364,7 +364,7 @@ def ai_summary(card: dict, prov: dict) -> dict:
 
 # --------------------------------------------------------------------------- build
 def build(prev: dict | None = None, env: dict | None = None, prev_iocs: list | None = None,
-          prev_actors: dict | None = None) -> dict:
+          prev_actors: dict | None = None, prev_history: dict | None = None) -> dict:
     """Returns the site's data.json dict. The full IOC dataset is returned under "_iocs" for the
     caller to write as a separate file (data/iocs.json), so the main page stays small."""
     env = env if env is not None else dict(os.environ)
@@ -458,6 +458,9 @@ def build(prev: dict | None = None, env: dict | None = None, prev_iocs: list | N
     # Dark-web: ransomware leak-site claims -------------------------------
     rl = _safe("ransomware.live", fetch_ransomware_live, [], status)
     rk = _safe("RansomLook", fetch_ransomlook, [], status)
+    canon = correlate.canonical_groups(rl, rk, prev.get("ransomware", []))
+    for v in rl + rk:
+        v["group"] = canon.get(actors.norm(v["group"]), v["group"])
     victims = merge_victims(rl, rk)[:200] if (rl or rk) else prev.get("ransomware", [])
 
     # Threat actors: MITRE ATT&CK (weekly) + ransomware group profiles --------
@@ -474,6 +477,11 @@ def build(prev: dict | None = None, env: dict | None = None, prev_iocs: list | N
                                  env.get("ABUSECH_AUTH_KEY"), prev_iocs or [], int(env.get("IOC_DAYS", 7)), status,
                                  http_get_auth=lambda u, h: http_get(u, headers=h, timeout=60))
     ioc_sum = ioc_feeds.summary(all_iocs)
+
+    # Correlation graph & long-term history ---------------------------------
+    graph = correlate.build_graph(vulns, kev_all, profiles, rl_groups, attack, all_iocs, victims)
+    history = correlate.update_history(prev_history or {}, now, claim_hist, all_iocs, vulns, breach_feed)
+    status["Correlation engine"] = {"ok": True, "seconds": 0, "records": len(graph["edges"])}
 
     # Trends ---------------------------------------------------------------
     kev_by_week: dict[str, int] = {}
@@ -527,12 +535,16 @@ def build(prev: dict | None = None, env: dict | None = None, prev_iocs: list | N
         "news": news[:40],
         "outages": outages,
         "ransomware_hist": claim_hist,
+        "correlations": correlate.top_correlations(graph),
+        "rising_groups": correlate.rising_groups(claim_hist, now),
         "group_index": [{"name": g["name"], "claims_30d": g["claims_30d"], "attack": [a["id"] for a in g["attack"]]}
                         for g in profiles],
         "source_status": status,
         "_iocs": all_iocs,
         "_groups": profiles,
         "_actors": attack,
+        "_graph": graph,
+        "_history": history,
     }
 
 

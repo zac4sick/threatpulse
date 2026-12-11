@@ -74,6 +74,27 @@ The older P1–P4 label is kept only as the Telegram alert rule (P1 = KEV or ran
 - "Mentions South Asia" means the country is named in ATT&CK's own description of the group, not that ThreatPulse has assessed targeting.
 - Leak-site addresses in the profile source are discarded on read and never stored or published.
 
+## Correlation graph (Connections tab)
+
+Every link records the relation, the source that stated it, a confidence and the evidence text.
+
+| Link | Source | Confidence |
+|---|---|---|
+| Ransomware group → CVE | The group's ransomware.live profile cites the CVE | 90 (stated) |
+| Ransomware group → technique | ransomware.live profile TTPs | 90 (stated) |
+| ATT&CK group → software / technique | MITRE ATT&CK "uses" relationships | 90 (stated) |
+| Malware family → CVE | A ThreatFox / URLhaus / MalwareBazaar indicator is tagged with the CVE | 90 (stated) |
+| Ransomware group or malware family → ATT&CK entry | Exact name or alias match (ransomware groups: ATT&CK entry must describe ransomware) | 70 (name match) |
+| Ransomware group → country | Leak-site claims in the current window | 70 (claims) |
+
+Links are never created from co-occurrence (two things trending on the same day) and ThreatPulse never attributes activity itself. "Strongest connections" ranks vulnerabilities and malware families by how many independent sources link them, plus named groups. The graph includes ATT&CK groups only when they connect to software seen in the indicator feeds, to a ransomware group, or when ATT&CK names a South Asian country.
+
+Duplicate group spellings across trackers ("the gentlemen" / "thegentlemen") are merged by comparing names with spaces and punctuation removed, keeping the most common spelling.
+
+## History (Trends tab)
+
+A daily series is kept for one year (`data/history.json`): claims per day (from the per-group claim history), new indicators per day, breach reports per day, and the daily count of Critical/High vulnerabilities. Days still inside a source's window are recomputed each run; older days are carried over unchanged. "Rising groups" compares the last 7 days with the 7 before and only appears once most of the last two weeks are recorded.
+
 ## Exposure check
 
 The Data breaches tab checks a company name or domain against the ransomware claims, breach reports and Have I Been Pwned breaches ThreatPulse already holds. It runs entirely in your browser; nothing typed is sent anywhere. A miss only means ThreatPulse holds no matching record now.

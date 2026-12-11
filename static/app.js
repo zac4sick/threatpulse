@@ -57,7 +57,7 @@
   const PR = { P1: 0, P2: 1, P3: 2, P4: 3 };
   const CATS = ["Critical", "High", "Medium", "Low", "Informational"];
   const risk = v => v.risk || { score: 0, category: "Informational", factors: [] };
-  const TABS = ["vulns", "ransomware", "breaches", "outages", "intel", "actors", "trends", "sources"];
+  const TABS = ["vulns", "ransomware", "breaches", "outages", "intel", "actors", "graph", "trends", "sources"];
 
   // ------------------------------------------------------------------ vulnerabilities
   function vulnRows() {
@@ -500,6 +500,106 @@
     location.hash = "#actors"; show("actors"); renderActors();
   }
 
+  // ------------------------------------------------------------------ connections (correlation graph)
+  let GRAPH = null, grLoading = null, gSel = null;
+  const NT = { cve: ["Vulnerability", "#ff4d4f"], ransomware: ["Ransomware group", "#f5a524"], actor: ["ATT&CK group", "#a78bfa"],
+    software: ["ATT&CK software", "#60a5fa"], technique: ["Technique", "#22c55e"], malware: ["Malware family (IOCs)", "#f472b6"], country: ["Country", "#94a3b8"] };
+  function loadGraph() {
+    if (grLoading) return grLoading;
+    grLoading = fetch("data/graph.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : null).catch(() => null).then(j => {
+      GRAPH = { nodes: {}, adj: {} };
+      for (const n of (j && j.nodes) || []) GRAPH.nodes[n.id] = n;
+      for (const e of (j && j.edges) || []) {
+        (GRAPH.adj[e[0]] = GRAPH.adj[e[0]] || []).push({ other: e[1], out: true, e });
+        (GRAPH.adj[e[1]] = GRAPH.adj[e[1]] || []).push({ other: e[0], out: false, e });
+      }
+      renderGraph();
+    });
+    return grLoading;
+  }
+  const nlabel = n => n.type === "country" ? regionName(n.label) : n.type === "technique" && n.name ? `${n.label} ${n.name}` : n.label;
+  function nodeLink(n) {
+    const r = n.ref || n.label;
+    return n.type === "cve" ? ["NVD", `https://nvd.nist.gov/vuln/detail/${n.label}`]
+      : n.type === "actor" ? ["ATT&CK", `https://attack.mitre.org/groups/${r}/`]
+      : n.type === "software" ? ["ATT&CK", `https://attack.mitre.org/software/${r}/`]
+      : n.type === "technique" ? ["ATT&CK", `https://attack.mitre.org/techniques/${n.label.replace(".", "/")}/`] : null;
+  }
+  function ego(id, links) {
+    const W = 640, H = 400, cx = W / 2, cy = H / 2, R = 150;
+    const ORDER = { cve: 0, actor: 1, software: 2, ransomware: 3, malware: 4, country: 5, technique: 6 };
+    const shown = links.slice().sort((a, b) => (ORDER[(GRAPH.nodes[a.other] || {}).type] ?? 9) - (ORDER[(GRAPH.nodes[b.other] || {}).type] ?? 9)).slice(0, 20);
+    const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "ego", role: "img", "aria-label": "Connections of the selected item" });
+    shown.forEach((l, i) => {
+      const a = ((i + 0.5) / shown.length) * Math.PI * 2 - Math.PI / 2, x = cx + R * 1.15 * Math.cos(a), y = cy + R * 1.05 * Math.sin(a);
+      const n = GRAPH.nodes[l.other] || { label: l.other, type: "" };
+      g.append(svg("line", { x1: cx, y1: cy, x2: x, y2: y, class: l.e[4] >= 90 ? "strong" : "weak" }));
+      const grp = svg("g", { class: "en", tabindex: "0", role: "button", "aria-label": nlabel(n) });
+      const vert = Math.abs(Math.cos(a)) < 0.25;
+      grp.append(svg("circle", { cx: x, cy: y, r: 7, fill: (NT[n.type] || ["", "#888"])[1] }),
+        svg("text", { x: vert ? x : x + (Math.cos(a) >= 0 ? 11 : -11), y: vert ? (Math.sin(a) < 0 ? y - 11 : y + 19) : y + 4,
+          "text-anchor": vert ? "middle" : Math.cos(a) >= 0 ? "start" : "end" }, nlabel(n).slice(0, 24)),
+        svg("title", {}, `${l.e[2]} · ${l.e[3]}${l.e[5] ? " — " + l.e[5] : ""}`));
+      grp.addEventListener("click", () => selectNode(l.other));
+      grp.addEventListener("keydown", ev => { if (ev.key === "Enter") selectNode(l.other); });
+      g.append(grp);
+    });
+    const n = GRAPH.nodes[id];
+    g.append(svg("circle", { cx, cy, r: 11, fill: (NT[n.type] || ["", "#888"])[1] }),
+      svg("text", { x: cx, y: cy + 28, "text-anchor": "middle", class: "center" }, nlabel(n).slice(0, 34)));
+    if (links.length > shown.length) g.append(svg("text", { x: W, y: H - 4, "text-anchor": "end" }, `showing 20 of ${links.length}; all are listed below`));
+    return g;
+  }
+  function selectNode(id) { gSel = id; $("gq").value = ""; renderGraph(); $("p-graph").scrollIntoView({ block: "start" }); }
+  function renderGraph() {
+    const box = $("glist");
+    if (!GRAPH) { loadGraph(); box.replaceChildren(el("div", { class: "sk" })); return; }
+    const q = ($("gq").value || "").trim().toLowerCase();
+    const kids = [];
+    if (q.length >= 2) {
+      const hits = Object.values(GRAPH.nodes).filter(n => `${n.label} ${n.name || ""} ${n.title || ""} ${n.type === "country" ? regionName(n.label) : ""}`.toLowerCase().includes(q))
+        .sort((a, b) => (GRAPH.adj[b.id] || []).length - (GRAPH.adj[a.id] || []).length).slice(0, 30);
+      kids.push(hits.length ? el("div", { class: "list" }, hits.map(n => el("div", { class: "v" },
+        el("div", {}, el("button", { class: "linkbtn grp", type: "button", onclick: () => selectNode(n.id) }, nlabel(n)), el("small", {}, [NT[n.type] ? NT[n.type][0] : n.type, n.title].filter(Boolean).join(" · "))),
+        el("div", { class: "r" }, el("small", {}, `${(GRAPH.adj[n.id] || []).length} links`)))))
+        : el("div", { class: "empty" }, "No matching item in the graph."));
+    } else if (gSel && GRAPH.nodes[gSel]) {
+      const n = GRAPH.nodes[gSel], links = (GRAPH.adj[gSel] || []).slice().sort((a, b) => b.e[4] - a.e[4]);
+      const lk = nodeLink(n);
+      kids.push(el("div", { class: "card actor" },
+        el("div", { class: "row" }, el("span", { class: "b", style: null }, NT[n.type] ? NT[n.type][0] : n.type),
+          n.kev && el("span", { class: "b hot" }, "CISA KEV"), n.risk && el("span", { class: "b risk " + n.risk }, n.risk),
+          n.iocs && el("span", { class: "b" }, `${n.iocs} indicators`), n.claims_30d && el("span", { class: "b" }, `${n.claims_30d} claims · 30 d`),
+          el("span", { class: "id" }, `${links.length} connection${links.length === 1 ? "" : "s"}`)),
+        el("h4", {}, nlabel(n)), n.title && el("p", { class: "fix" }, n.title),
+        el("div", { class: "actions" }, lk && ext(lk[1], `${lk[0]} ↗`, "btn"),
+          n.on_site && el("button", { class: "btn", type: "button", onclick: () => jumpTo(n.label) }, "Open vulnerability card"),
+          n.type === "ransomware" && el("button", { class: "btn", type: "button", onclick: () => showGroup(n.label) }, "Group profile"),
+          n.type === "malware" && el("button", { class: "btn", type: "button", onclick: () => { location.hash = "#intel"; show("intel"); $("iq").value = n.label; renderIntel(); } }, "Search indicators"),
+          el("button", { class: "btn", type: "button", onclick: () => { gSel = null; renderGraph(); } }, "Back to overview")),
+        ego(gSel, links),
+        el("div", { class: "legend" }, Object.entries(NT).map(([, [l, c]]) => el("span", {}, el("i", { style: null, class: "dotc", "data-c": c }), l))),
+        el("table", { class: "tbl" }, el("thead", {}, el("tr", {}, ["Connected to", "Relation", "Source", "Evidence"].map(h => el("th", { scope: "col" }, h)))),
+          el("tbody", {}, links.map(l => { const o = GRAPH.nodes[l.other] || { label: l.other };
+            return el("tr", {}, el("td", {}, el("button", { class: "linkbtn grp", type: "button", onclick: () => selectNode(l.other) }, nlabel(o))),
+              el("td", {}, l.out ? l.e[2] : `← ${l.e[2]}`),
+              el("td", {}, el("span", { class: l.e[4] >= 90 ? "b ok" : "b warn", title: l.e[4] >= 90 ? "Stated by the source" : "Name match or claim data: weaker" }, l.e[3])),
+              el("td", {}, l.e[5] || "")); })))));
+      // colour legend dots via SVG (CSP forbids inline styles)
+      kids[kids.length - 1].querySelectorAll(".dotc").forEach(i => { const c = i.dataset.c; const sv = svg("svg", { viewBox: "0 0 10 10", class: "dotsvg" }, svg("circle", { cx: 5, cy: 5, r: 5, fill: c })); i.replaceWith(sv); });
+    } else {
+      const top = DATA.correlations || [];
+      kids.push(el("h3", { class: "sub" }, "Strongest connections"),
+        el("p", { class: "note" }, "Vulnerabilities and malware linked by two or more independent sources, or to a named group. Every link shows its evidence; ThreatPulse never infers attribution."));
+      kids.push(top.length ? el("div", { class: "list" }, top.map(c => el("div", { class: "v" },
+        el("div", {}, el("button", { class: "linkbtn grp", type: "button", onclick: () => selectNode(c.id) }, c.label), c.title && ` · ${c.title}`,
+          el("small", {}, `Sources: ${c.sources.join(", ")}`)),
+        el("div", { class: "r" }, c.actors.length ? el("small", {}, c.actors.join(", ")) : null))))
+        : el("div", { class: "empty" }, "Connections appear after the next refresh."));
+    }
+    box.replaceChildren(...kids);
+  }
+
   // ------------------------------------------------------------------ exposure check
   function renderExposure() {
     const raw = ($("xq").value || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
@@ -538,6 +638,7 @@
     "abuse.ch MalwareBazaar": ["Malware hashes", "Community, curated"], "abuse.ch Feodo Tracker": ["Botnet C2 IPs", "Community, curated"],
     "Outage checks": ["Vendor status pages", "Official"], "MITRE ATT&CK": ["Threat groups, techniques, software", "Authoritative"],
     "ransomware.live groups": ["Ransomware group profiles, TTPs", "Community tracker"],
+    "Correlation engine": ["Evidence-backed links between the above", "Derived (ThreatPulse)"],
   };
   function renderSources() {
     const rows = Object.entries(DATA.source_status || {});
@@ -563,7 +664,7 @@
     const g = svg("svg", { viewBox: `0 0 ${W} ${H + 18}`, class: "chart", role: "img", "aria-label": label });
     keys.forEach((k, i) => {
       const h = Math.max(2, (obj[k] / max) * (H - top)), x = i * (bw + 8), y = H - h;
-      g.append(svg("rect", { class: "bar", x, y, width: bw, height: h, rx: 3 }),
+      g.append(svg("rect", { class: "col", x, y, width: bw, height: h, rx: 3 }),
         svg("text", { x: x + bw / 2, y: y - 6, "text-anchor": "middle" }, obj[k]),
         svg("text", { x: x + bw / 2, y: H + 14, "text-anchor": "middle" }, k.split("-")[1] || k));
     });
@@ -576,9 +677,40 @@
       svg("svg", { viewBox: "0 0 100 10", preserveAspectRatio: "none", "aria-hidden": "true" }, svg("rect", { x: 0, y: 0, height: 10, rx: 2, width: Math.max(2, (v / max) * 100) })),
       el("span", { class: "c" }, v))));
   }
+  let HIST = null;
+  function dailyChart(series, label, days = 90) {
+    const end = today(), keys = [], vals = [];
+    for (let i = days - 1; i >= 0; i--) { const d = new Date(end - i * DAY).toISOString().slice(0, 10); keys.push(d); vals.push(series[d] || 0); }
+    if (!vals.some(Boolean)) return el("div", { class: "empty" }, "Not enough history yet.");
+    const W = 720, H = 150, max = Math.max(...vals), bw = W / days;
+    const g = svg("svg", { viewBox: `0 0 ${W} ${H + 18}`, class: "chart", role: "img", "aria-label": label });
+    vals.forEach((v, i) => { if (v) { const h = Math.max(2, (v / max) * (H - 14)); const r = svg("rect", { class: "col", x: i * bw, y: H - h, width: Math.max(1, bw - 1.5), height: h, rx: 1 }); r.append(svg("title", {}, `${keys[i]}: ${v}`)); g.append(r); } });
+    g.append(svg("text", { x: 0, y: H + 14 }, keys[0].slice(5)), svg("text", { x: W, y: H + 14, "text-anchor": "end" }, "today"),
+      svg("text", { x: W, y: 10, "text-anchor": "end" }, `max ${max}`));
+    return g;
+  }
   function renderTrends() {
     const t = DATA.trends;
+    if (!HIST) fetch("data/history.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : { days: {} }).catch(() => ({ days: {} }))
+      .then(h => { HIST = h || { days: {} }; renderTrends(); });
+    const days = (HIST && HIST.days) || {};
+    const pick = k => Object.fromEntries(Object.entries(days).filter(([, v]) => v[k] != null).map(([d, v]) => [d, v[k]]));
+    const since = Object.keys(days).filter(d => days[d].risk).sort()[0];  // first day ThreatPulse itself recorded
+    const rising = DATA.rising_groups || [];
+    const claimDays14 = Object.entries(days).filter(([d, v]) => v.claims != null && Date.parse(d) >= today() - 14 * DAY).length;
+    const spanDays = claimDays14 >= 10 ? 14 : 0;  // need most of the last two weeks before calling anything "rising"
+    const riskDays = Object.entries(days).filter(([, v]) => v.risk);
     $("trends").replaceChildren(
+      el("p", { class: "note" }, since ? `Daily tracking since ${since} (claim counts reach back further where trackers still list them). History grows with each refresh and is kept for a year.` : "Loading history…"),
+      el("h3", { class: "sub" }, "Ransomware leak-site claims per day · 90 days"), el("div", { class: "card2" }, dailyChart(pick("claims"), "Ransomware claims per day")),
+      el("h3", { class: "sub" }, "Rising ransomware groups · last 7 days vs the 7 before"),
+      el("div", { class: "card2" }, spanDays >= 14 && rising.length ? el("div", {}, rising.map(r => el("div", { class: "hbar" }, el("span", {}, r.group),
+        el("span", { class: "c" }, `${r.last_7d} (${r.change >= 0 ? "+" : ""}${r.change})`))))
+        : el("div", { class: "empty" }, "Needs two weeks of claim history; it builds automatically.")),
+      el("h3", { class: "sub" }, "New malicious indicators per day"), el("div", { class: "card2" }, dailyChart(pick("iocs"), "New indicators per day", 30)),
+      el("h3", { class: "sub" }, "Critical and High vulnerabilities on the site"),
+      el("div", { class: "card2" }, riskDays.length > 1 ? dailyChart(Object.fromEntries(riskDays.map(([d, v]) => [d, (v.risk.Critical || 0) + (v.risk.High || 0)])), "Critical plus High vulnerabilities", 90)
+        : el("div", { class: "empty" }, "Tracking started today; the line appears from tomorrow.")),
       el("h3", { class: "sub" }, "Exploited vulnerabilities added per week"), el("div", { class: "card2" }, columnChart(t.kev_by_week, "CISA KEV additions per week")),
       el("h3", { class: "sub" }, "Most active ransomware groups"), el("div", { class: "card2" }, barList(t.top_groups)),
       el("h3", { class: "sub" }, "Most targeted sectors"), el("div", { class: "card2" }, barList(t.top_sectors)),
@@ -639,7 +771,7 @@
       el("span", { title: v.ok ? `OK (${v.seconds}s)` : "Failed on last refresh" }, el("i", { class: v.ok ? "" : "bad" }), k)));
   }
 
-  function renderAll() { renderBanner(); renderHero(); renderVulns(); fillGroups(); renderRansom(); renderBreaches(); renderOutages(); renderIntel(); renderTrends(); renderSources(); if (S.tab === "actors" || GROUPS) renderActors(); if ($("xq").value) renderExposure(); }
+  function renderAll() { renderBanner(); renderHero(); renderVulns(); fillGroups(); renderRansom(); renderBreaches(); renderOutages(); renderIntel(); renderTrends(); renderSources(); if (S.tab === "actors" || GROUPS) renderActors(); if (S.tab === "graph" || GRAPH) renderGraph(); if ($("xq").value) renderExposure(); }
 
   // ------------------------------------------------------------------ navigation
   function show(tab, scroll) {
@@ -651,6 +783,7 @@
       else a.removeAttribute("aria-current");
     });
     if (tab === "actors" && DATA) renderActors();
+    if (tab === "graph" && DATA) renderGraph();
     if (scroll) $("p-" + tab).scrollIntoView({ block: "start" });
   }
   function jumpTo(id) {
@@ -689,6 +822,8 @@
     $$(".aseg button").forEach(b => b.addEventListener("click", () => { A.view = b.dataset.view; A.limit = 20; if (DATA) renderActors(); }));
     $("asa").addEventListener("click", () => { A.sa = !A.sa; if (DATA) renderActors(); });
     $("moreA").addEventListener("click", () => { A.limit += 20; renderActors(); });
+    let gT;
+    $("gq").addEventListener("input", () => { clearTimeout(gT); gT = setTimeout(() => DATA && renderGraph(), 150); });
     let xT;
     $("xq").addEventListener("input", () => { clearTimeout(xT); xT = setTimeout(() => DATA && renderExposure(), 200); });
     let iT;

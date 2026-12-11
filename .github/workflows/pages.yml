@@ -43,6 +43,9 @@ jobs:
           curl -fsS --proto '=https' --max-time 60 \
             "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/data/actors.json" -o data/actors.json \
             || echo "no cached ATT&CK profiles (first run)"
+          curl -fsS --proto '=https' --max-time 60 \
+            "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/data/history.json" -o data/history.json \
+            || echo "no previous history (first run)"
 
       - name: Fetch, score and summarise
         env:   # secrets are scoped to this one step only
