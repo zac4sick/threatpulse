@@ -89,7 +89,7 @@ def build_graph(vulns: list[dict], kev_all: list[dict], profiles: list[dict], rl
     for sid, s in sw.items():
         for name in [s["name"], *s.get("aliases", [])]:
             fam_to_sw.setdefault(_norm(name), sid)
-    families = {i["m"] for i in iocs if i.get("m") and i["m"] != "unknown"}
+    families = {i["m"] for i in iocs if i.get("m") and not i["m"].lower().startswith("unknown")}
     for fam in families:
         sid = fam_to_sw.get(_norm(fam))
         if sid:
@@ -114,7 +114,7 @@ def build_graph(vulns: list[dict], kev_all: list[dict], profiles: list[dict], rl
     fam_cves: dict[str, dict[str, str]] = {}
     for i in iocs:
         fam = i.get("m") or "unknown"
-        if fam == "unknown":
+        if fam.lower().startswith("unknown"):  # feeds' placeholder ("Unknown malware"), not a family
             continue
         fam_count[fam] = fam_count.get(fam, 0) + 1
         for tag in i.get("tags") or []:

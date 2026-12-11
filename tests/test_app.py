@@ -44,6 +44,8 @@ THREATFOX = {"query_status": "ok", "data": [
      "malware_printable": "Lumma Stealer", "confidence_level": 100, "first_seen": TODAY + " 05:00:00 UTC"},
     {"ioc": "1.2.3.4:443", "ioc_type": "ip:port", "threat_type": "botnet_cc",
      "malware_printable": "Cobalt Strike", "confidence_level": 50, "first_seen": TODAY + " 04:00:00 UTC"},
+    {"ioc": "8.8.4.4:80", "ioc_type": "ip:port", "threat_type": "botnet_cc", "malware_printable": "Unknown malware",
+     "confidence_level": 80, "first_seen": TODAY + " 03:00:00 UTC", "tags": ["CVE-2026-0001"]},
     {"ioc": "9.9.9.9:80", "ioc_type": "ip:port", "threat_type": "botnet_cc", "malware_printable": "Akira",
      "confidence_level": 80, "first_seen": TODAY + " 03:00:00 UTC", "tags": ["CVE-2026-0002", "akira"]}]}
 CVE_RECORD = {"cveMetadata": {"cveId": "CVE-2026-0001", "state": "PUBLISHED", "datePublished": TODAY + "T00:00:00Z",
@@ -243,7 +245,7 @@ def test_breaches_iocs_news(offline):
     assert full[("ipv4:port", "1.2.3.4:443")]["src"] == ["Feodo Tracker", "ThreatFox"]
     assert ("ipv4:port", "5.6.7.8:80") not in full                     # offline since 2022: expired
     assert all(i["confidence"] >= 75 for i in d["iocs"])               # overview sample
-    assert d["stats"]["iocs_total"] == 4
+    assert d["stats"]["iocs_total"] == 5
     assert d["news"][0]["south_asia"] and d["news"][0]["cves"] == ["CVE-2026-0001"]
 
 
@@ -388,7 +390,8 @@ def test_correlation_graph_has_evidence(offline):
     assert edges[("mal:Akira", "sw:S1129", "same as")][3] == "name match"            # labelled, lower confidence
     assert edges[("mal:Akira", "sw:S1129", "same as")][4] < e[4]
     assert ("apt:G0121", "sw:S1129", "uses") in edges                                # ATT&CK
-    assert all(len(x) == 6 and x[3] for x in g["edges"])                             # every edge has a source
+    assert all(len(x) == 6 and x[3] for x in g["edges"])
+    assert not any(n["id"].lower().startswith("mal:unknown") for n in g["nodes"])                             # every edge has a source
     top = d["correlations"][0]
     assert top["label"] == "CVE-2026-0001" and "CISA KEV" in top["sources"] and top["actors"] == ["akira"]
 
