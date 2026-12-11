@@ -266,3 +266,14 @@ footer{border-top:1px solid var(--line);margin-top:40px;padding:20px 0 40px;font
 .tbl th,.tbl td{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left}
 .tbl th{color:var(--muted);font-weight:600}
 .ioc small{display:block}
+/* threat actors & exposure */
+.ghead{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.spark{width:150px;height:28px;flex:none}.spark rect{fill:var(--p1);opacity:.8}
+.b.link{text-decoration:none}
+.linkbtn.grp{font-weight:700;color:var(--ink)}
+.expo{border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px;margin:10px 0 14px;background:var(--panel)}
+.expo label{display:block;margin-bottom:8px}
+.expo .field{width:100%}
+.card.actor{border-left-color:var(--line)}
+.muted{color:var(--muted)}
+.expo small{display:block;color:var(--muted)}

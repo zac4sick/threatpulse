@@ -61,6 +61,23 @@ The older P1–P4 label is kept only as the Telegram alert rule (P1 = KEV or ran
 - **Safety:** ThreatPulse never connects to, downloads from, or resolves an indicator. External lookup links open only when you click them.
 - Search accepts defanged input (`hxxp://`, `[.]`).
 
+## Threat actors
+
+| Source | What it adds | Refresh |
+|---|---|---|
+| MITRE ATT&CK (enterprise, STIX on GitHub) | Groups, aliases, the techniques and software ATT&CK documents each using | Weekly (`ATTACK_TTL_DAYS`) |
+| ransomware.live group profiles | Description, documented TTPs and tools per ransomware group | Every run |
+| Leak-site claims (ransomware.live, RansomLook) | Claims per group per day, sectors, countries | Every run; 90-day rolling history |
+
+- **Attribution is never ThreatPulse's.** Group descriptions, techniques and software are exactly what ATT&CK or the profile source publishes, and each card names its source.
+- **Ransomware group ↔ ATT&CK links** are made only on an exact (case- and punctuation-insensitive) match between the group's name or alternative name and an ATT&CK software or group name or alias. The card shows the match as the evidence. No fuzzy or inferred links.
+- "Mentions South Asia" means the country is named in ATT&CK's own description of the group, not that ThreatPulse has assessed targeting.
+- Leak-site addresses in the profile source are discarded on read and never stored or published.
+
+## Exposure check
+
+The Data breaches tab checks a company name or domain against the ransomware claims, breach reports and Have I Been Pwned breaches ThreatPulse already holds. It runs entirely in your browser; nothing typed is sent anywhere. A miss only means ThreatPulse holds no matching record now.
+
 ## Provenance and freshness
 
 Every vulnerability card records its sources, when ThreatPulse first saw it (`first_seen`), when it was last collected (`collected`), and the CVE record's `published` and `modified` dates. The Sources tab shows each feed's health on the last run.

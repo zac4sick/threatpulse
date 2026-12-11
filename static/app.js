@@ -57,7 +57,7 @@
   const PR = { P1: 0, P2: 1, P3: 2, P4: 3 };
   const CATS = ["Critical", "High", "Medium", "Low", "Informational"];
   const risk = v => v.risk || { score: 0, category: "Informational", factors: [] };
-  const TABS = ["vulns", "ransomware", "breaches", "outages", "intel", "trends", "sources"];
+  const TABS = ["vulns", "ransomware", "breaches", "outages", "intel", "actors", "trends", "sources"];
 
   // ------------------------------------------------------------------ vulnerabilities
   function vulnRows() {
@@ -202,7 +202,7 @@
       kids.push(el("div", { class: "v" },
         el("div", {}, el("b", {}, r.victim), el("br"),
           el("small", {}, [r.sector, regionName(r.country), r.domain && r.domain !== r.victim ? host(r.domain) : ""].filter(Boolean).join(" · "))),
-        el("div", { class: "r" }, el("b", {}, r.group), " ",
+        el("div", { class: "r" }, el("button", { class: "linkbtn grp", type: "button", title: "Group profile", onclick: () => showGroup(r.group) }, r.group), " ",
           r.sources && r.sources.length > 1 ? el("span", { class: "b ok", title: r.sources.join(" + ") }, "2 trackers") : null)));
     }
     $("rlist").replaceChildren(el("div", { class: "list" }, kids));
@@ -398,6 +398,135 @@
     $("intel").replaceChildren(...kids);
   }
 
+  // ------------------------------------------------------------------ threat actors
+  let GROUPS = null, ACTORS = null, actLoading = null;
+  const A = { view: "ransom", q: "", sa: false, limit: 20 };
+  const TACTICS = ["reconnaissance", "resource-development", "initial-access", "execution", "persistence", "privilege-escalation", "defense-evasion",
+    "credential-access", "discovery", "lateral-movement", "collection", "command-and-control", "exfiltration", "impact"];
+  const tname = t => t.replace(/-/g, " ").replace(/\b\w/g, c => c.toUpperCase()).replace("And", "and");
+  function loadActors() {
+    if (actLoading) return actLoading;
+    const j = u => fetch(u, { cache: "no-cache" }).then(r => r.ok ? r.json() : null).catch(() => null);
+    actLoading = Promise.all([j("data/groups.json"), j("data/actors.json")]).then(([g, a]) => {
+      GROUPS = (g && Array.isArray(g.groups)) ? g.groups : [];
+      ACTORS = a && Array.isArray(a.groups) ? a : { groups: [], techniques: {}, software: {} };
+      renderActors();
+    });
+    return actLoading;
+  }
+  function spark(daily, days = 30) {
+    const W = 150, H = 28, end = today(), vals = [];
+    for (let i = days - 1; i >= 0; i--) vals.push((daily || {})[new Date(end - i * DAY).toISOString().slice(0, 10)] || 0);
+    const max = Math.max(1, ...vals), bw = W / days;
+    const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "spark", role: "img", "aria-label": `Claims per day, last ${days} days` });
+    vals.forEach((v, i) => { if (v) g.append(svg("rect", { x: i * bw, y: H - (v / max) * H, width: Math.max(1, bw - 1), height: (v / max) * H, rx: 1 })); });
+    return g;
+  }
+  function tacticBars(ids) {
+    const c = {};
+    ids.forEach(id => ((ACTORS.techniques[id] || [null, []])[1] || []).forEach(t => { c[t] = (c[t] || 0) + 1; }));
+    const max = Math.max(1, ...Object.values(c));
+    return el("div", {}, TACTICS.filter(t => c[t]).map(t => el("div", { class: "hbar" }, el("span", {}, tname(t)),
+      svg("svg", { viewBox: "0 0 100 10", preserveAspectRatio: "none", "aria-hidden": "true" }, svg("rect", { x: 0, y: 0, height: 10, rx: 2, width: Math.max(2, (c[t] / max) * 100) })),
+      el("span", { class: "c" }, c[t]))));
+  }
+  function groupCard(g) {
+    const byTactic = {};
+    (g.ttps || []).forEach(t => (byTactic[t.tactic] = byTactic[t.tactic] || []).push(t));
+    const since = Object.keys(g.daily || {})[0];
+    return el("article", { class: "card actor", id: "g-" + g.name },
+      el("div", { class: "row" },
+        el("span", { class: g.claims_7d ? "b hot" : "b" }, `${g.claims_7d} claims · 7 d`),
+        el("span", { class: "b" }, `${g.claims_30d} · 30 d`),
+        g.south_asia_claims > 0 && el("span", { class: "b warn" }, `${g.south_asia_claims} South Asia`),
+        (g.attack || []).map(a => ext(a.url, `ATT&CK ${a.id}`, "b ok link")),
+        el("span", { class: "id" }, `last claim ${relDay(g.last_claim)}`)),
+      el("div", { class: "ghead" }, el("h4", {}, g.name), spark(g.daily)),
+      g.description ? el("p", { class: "sum" }, g.description) : el("p", { class: "sum muted" }, "No public profile yet."),
+      el("p", { class: "fix" }, [
+        Object.keys(g.sectors || {}).length && `Sectors: ${Object.entries(g.sectors).map(([k, v]) => `${k} (${v})`).join(", ")}`,
+        Object.keys(g.countries || {}).length && `Countries: ${Object.entries(g.countries).map(([k, v]) => `${regionName(k)} (${v})`).join(", ")}`,
+      ].filter(Boolean).join(" · ") || ""),
+      el("details", { class: "more" }, el("summary", {}, `Tactics & tools${(g.ttps || []).length ? ` · ${g.ttps.length} techniques` : ""}`),
+        Object.keys(byTactic).length ? Object.entries(byTactic).map(([tac, list]) => [el("p", {}, el("b", {}, tac)),
+          el("ul", {}, list.map(t => el("li", {}, ext(`https://attack.mitre.org/techniques/${t.id.replace(".", "/")}/`, `${t.id} ${t.name}`), t.detail ? ` — ${t.detail}` : "")))])
+          : el("p", { class: "fix" }, "No documented techniques in the public profile."),
+        Object.keys(g.tools || {}).length > 0 && [el("p", {}, el("b", {}, "Tools reported")),
+          el("ul", {}, Object.entries(g.tools).map(([k, v]) => el("li", {}, `${k}: ${v.join(", ")}`)))],
+        (g.attack || []).map(a => el("p", { class: "fix" }, el("b", {}, `ATT&CK ${a.kind} ${a.id} (${a.name}): `), a.evidence,
+          a.groups && a.groups.length ? `. ATT&CK documents its use by ${a.groups.join(", ")}.` : ".")),
+        el("p", { class: "prov" }, [`Claims counted from leak-site trackers${since ? ` since ${since}` : ""}; they are criminals' claims, not confirmed breaches.`,
+          g.profile_url && "Profile: ransomware.live."].filter(Boolean).join(" ")),
+        g.profile_url && el("div", { class: "actions" }, ext(g.profile_url, "ransomware.live profile ↗", "btn"))));
+  }
+  function aptCard(a) {
+    const soft = a.software.map(id => ACTORS.software[id]).filter(Boolean);
+    return el("article", { class: "card actor", id: "a-" + a.id },
+      el("div", { class: "row" }, ext(a.url, a.id, "b ok link"),
+        a.south_asia.length > 0 && el("span", { class: "b warn", title: "Countries named in ATT&CK's description" }, `Mentions ${a.south_asia.join(", ")}`),
+        el("span", { class: "b" }, `${a.techniques.length} techniques`), el("span", { class: "b" }, `${soft.length} software`),
+        el("span", { class: "id" }, `updated ${a.modified}`)),
+      el("h4", {}, a.name), a.aliases.length > 0 && el("p", { class: "fix" }, `Also known as ${a.aliases.join(", ")}`),
+      el("p", { class: "sum" }, a.description),
+      el("details", { class: "more" }, el("summary", {}, "Techniques by tactic & software"),
+        tacticBars(a.techniques),
+        soft.length > 0 && [el("p", {}, el("b", {}, "Software")), el("p", { class: "fix" }, soft.map((x, i) => [i ? ", " : "", ext(x.url, x.name)]))],
+        el("p", {}, el("b", {}, "Techniques")),
+        el("p", { class: "fix mono" }, a.techniques.map((t, i) => [i ? " · " : "", ext(`https://attack.mitre.org/techniques/${t.replace(".", "/")}/`, `${t} ${(ACTORS.techniques[t] || [""])[0]}`)])),
+        el("p", { class: "prov" }, `Source: MITRE ATT&CK v${ACTORS.version || "?"}, ${a.refs} cited references. Attribution is ATT&CK's, not ThreatPulse's.`)));
+  }
+  function renderActors() {
+    $$(".aseg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.view === A.view)));
+    $("asa").setAttribute("aria-pressed", String(A.sa || S.region === "sa"));
+    if (!GROUPS) { loadActors(); $("alist").replaceChildren(el("div", { class: "sk" }), el("div", { class: "sk" })); return; }
+    const q = A.q.toLowerCase(), sa = A.sa || S.region === "sa";
+    let rows, total;
+    if (A.view === "ransom") {
+      rows = GROUPS.filter(g => (!sa || g.south_asia_claims) && (!q || `${g.name} ${g.description} ${Object.keys(g.sectors || {}).join(" ")} ${(g.ttps || []).map(t => t.id).join(" ")} ${Object.values(g.tools || {}).flat().join(" ")}`.toLowerCase().includes(q)));
+      $("anote").textContent = "Ransomware groups with leak-site claims in the last 30 days, busiest first. Claims are allegations.";
+    } else {
+      rows = ACTORS.groups.filter(a => (!sa || a.south_asia.length) && (!q || [a.id, a.name, ...a.aliases, ...a.techniques,
+        ...a.software.map(id => (ACTORS.software[id] || {}).name || "")].join(" ").toLowerCase().includes(q)));
+      $("anote").textContent = `MITRE ATT&CK v${ACTORS.version || "?"} groups, most recently updated first. Search by name, alias, technique (e.g. T1566) or tool.`;
+    }
+    total = rows.length;
+    $("acount").textContent = `${Math.min(A.limit, total)} of ${total}${sa ? " · South Asia" : ""}`;
+    $("moreA").hidden = total <= A.limit;
+    $("alist").replaceChildren(...(total ? rows.slice(0, A.limit).map(A.view === "ransom" ? groupCard : aptCard)
+      : [el("div", { class: "empty" }, (A.view === "ransom" ? GROUPS : ACTORS.groups).length ? "Nothing matches." : "Profiles appear after the next refresh.")]));
+  }
+  function showGroup(name) {
+    A.view = "ransom"; A.q = name; $("aq").value = name; A.limit = 20;
+    location.hash = "#actors"; show("actors"); renderActors();
+  }
+
+  // ------------------------------------------------------------------ exposure check
+  function renderExposure() {
+    const raw = ($("xq").value || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
+    const box = $("xres");
+    if (raw.length < 3) { box.replaceChildren(); return; }
+    const stem = raw.replace(/\.[a-z.]+$/, "");
+    const hit = t => { t = String(t || "").toLowerCase(); return t.includes(raw) || (stem.length >= 4 && t.includes(stem)); };
+    const claims = DATA.ransomware.filter(v => hit(v.victim) || hit(v.domain));
+    const reports = (DATA.breach_feed || []).filter(b => hit(b.title) || hit(b.summary));
+    const hibp = (DATA.breaches || []).filter(b => hit(b.domain) || hit(b.title));
+    const kids = [el("p", { class: "meta" }, claims.length + reports.length + hibp.length
+      ? `Found ${claims.length} leak-site claim${claims.length === 1 ? "" : "s"}, ${reports.length} report${reports.length === 1 ? "" : "s"}, ${hibp.length} confirmed breach${hibp.length === 1 ? "" : "es"} mentioning "${raw}".`
+      : `Nothing mentioning "${raw}" in the current ransomware claims, breach reports or recent Have I Been Pwned breaches. That covers only what ThreatPulse holds now, not proof of no exposure.`)];
+    const list = [];
+    claims.forEach(v => list.push(el("div", { class: "v" }, el("div", {}, el("span", { class: "b hot" }, "Ransomware claim"), " ", el("b", {}, v.victim),
+      el("small", {}, [v.date, regionName(v.country), v.sector].filter(Boolean).join(" · "))),
+      el("div", { class: "r" }, el("button", { class: "linkbtn", type: "button", onclick: () => showGroup(v.group) }, v.group)))));
+    reports.forEach(b => list.push(el("div", { class: "v" }, el("div", {}, el("span", { class: (KIND[b.kind] || ["b"])[0] }, (KIND[b.kind] || [0, b.kind])[1]), " ",
+      ext(b.link, b.title), el("small", {}, `${b.date || ""} · ${b.source}`)))));
+    hibp.forEach(b => list.push(el("div", { class: "v" }, el("div", {}, el("span", { class: "b ok" }, "Confirmed (HIBP)"), " ", safeUrl(b.link) ? ext(b.link, b.title) : el("b", {}, b.title),
+      el("small", {}, [b.domain, b.breach_date && `breached ${b.breach_date}`, b.count && `${fmt(b.count)} accounts`].filter(Boolean).join(" · "))))));
+    if (list.length) kids.push(el("div", { class: "list" }, list));
+    if (/\.[a-z]{2,}$/.test(raw)) kids.push(el("p", { class: "fix" }, "Check whether staff emails at this domain are in known breaches (free, needs domain verification): ",
+      ext("https://haveibeenpwned.com/DomainSearch", "Have I Been Pwned domain search ↗")));
+    box.replaceChildren(...kids);
+  }
+
   // ------------------------------------------------------------------ sources
   const SOURCE_INFO = {
     "CISA KEV": ["Confirmed exploited vulnerabilities", "Authoritative"], "NIST NVD": ["CVE details and CVSS", "Authoritative"],
@@ -407,7 +536,8 @@
     "Dark-web leak reports": ["Researcher write-ups", "Claims"], "Breach news": ["Security news", "Media"], "News RSS": ["Security headlines", "Media"],
     "abuse.ch ThreatFox": ["IOCs", "Community, curated"], "abuse.ch URLhaus": ["Malware URLs", "Community, curated"],
     "abuse.ch MalwareBazaar": ["Malware hashes", "Community, curated"], "abuse.ch Feodo Tracker": ["Botnet C2 IPs", "Community, curated"],
-    "Outage checks": ["Vendor status pages", "Official"],
+    "Outage checks": ["Vendor status pages", "Official"], "MITRE ATT&CK": ["Threat groups, techniques, software", "Authoritative"],
+    "ransomware.live groups": ["Ransomware group profiles, TTPs", "Community tracker"],
   };
   function renderSources() {
     const rows = Object.entries(DATA.source_status || {});
@@ -509,7 +639,7 @@
       el("span", { title: v.ok ? `OK (${v.seconds}s)` : "Failed on last refresh" }, el("i", { class: v.ok ? "" : "bad" }), k)));
   }
 
-  function renderAll() { renderBanner(); renderHero(); renderVulns(); fillGroups(); renderRansom(); renderBreaches(); renderOutages(); renderIntel(); renderTrends(); renderSources(); }
+  function renderAll() { renderBanner(); renderHero(); renderVulns(); fillGroups(); renderRansom(); renderBreaches(); renderOutages(); renderIntel(); renderTrends(); renderSources(); if (S.tab === "actors" || GROUPS) renderActors(); if ($("xq").value) renderExposure(); }
 
   // ------------------------------------------------------------------ navigation
   function show(tab, scroll) {
@@ -520,6 +650,7 @@
       if (a.dataset.tab === tab) { a.setAttribute("aria-current", "page"); a.scrollIntoView({ inline: "center", block: "nearest" }); }
       else a.removeAttribute("aria-current");
     });
+    if (tab === "actors" && DATA) renderActors();
     if (scroll) $("p-" + tab).scrollIntoView({ block: "start" });
   }
   function jumpTo(id) {
@@ -553,16 +684,23 @@
     $("bq").addEventListener("input", e => { S.bq = e.target.value.trim(); S.bLimit = 40; if (DATA) renderBreaches(); });
     $$(".bchip").forEach(c => c.addEventListener("click", () => { S.bkind = c.dataset.kind; S.bLimit = 40; if (DATA) renderBreaches(); }));
     $("moreB").addEventListener("click", () => { S.bLimit += 40; renderBreaches(); });
+    let aT;
+    $("aq").addEventListener("input", e => { clearTimeout(aT); aT = setTimeout(() => { A.q = e.target.value.trim(); A.limit = 20; if (DATA) renderActors(); }, 150); });
+    $$(".aseg button").forEach(b => b.addEventListener("click", () => { A.view = b.dataset.view; A.limit = 20; if (DATA) renderActors(); }));
+    $("asa").addEventListener("click", () => { A.sa = !A.sa; if (DATA) renderActors(); });
+    $("moreA").addEventListener("click", () => { A.limit += 20; renderActors(); });
+    let xT;
+    $("xq").addEventListener("input", () => { clearTimeout(xT); xT = setTimeout(() => DATA && renderExposure(), 200); });
     let iT;
     $("iq").addEventListener("input", () => { clearTimeout(iT); iT = setTimeout(() => DATA && renderIntel(), 150); });
     $("it").addEventListener("change", () => DATA && renderIntel());
 
-    $$(".seg button").forEach(b => b.addEventListener("click", () => {
+    $$(".seg:not(.aseg) button").forEach(b => b.addEventListener("click", () => {
       S.region = b.dataset.region; store.set("tp-region", S.region);
-      $$(".seg button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
-      if (DATA) { renderHero(); fillGroups(); renderRansom(); renderBreaches(); renderIntel(); }
+      $$(".seg:not(.aseg) button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+      if (DATA) { renderHero(); fillGroups(); renderRansom(); renderBreaches(); renderIntel(); if (GROUPS) renderActors(); }
     }));
-    $$(".seg button").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.region === S.region)));
+    $$(".seg:not(.aseg) button").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.region === S.region)));
 
     $("theme").addEventListener("click", () => {
       const root = document.documentElement;

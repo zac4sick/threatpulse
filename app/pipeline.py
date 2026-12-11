@@ -15,7 +15,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 
-from . import breaches as breach_feeds, enrich, iocs as ioc_feeds, scoring, uptime
+from . import actors, breaches as breach_feeds, enrich, iocs as ioc_feeds, scoring, uptime
 
 log = logging.getLogger("threatpulse.pipeline")
 UA = "ThreatPulse/1.0 (open-source threat dashboard)"
@@ -363,7 +363,8 @@ def ai_summary(card: dict, prov: dict) -> dict:
 
 
 # --------------------------------------------------------------------------- build
-def build(prev: dict | None = None, env: dict | None = None, prev_iocs: list | None = None) -> dict:
+def build(prev: dict | None = None, env: dict | None = None, prev_iocs: list | None = None,
+          prev_actors: dict | None = None) -> dict:
     """Returns the site's data.json dict. The full IOC dataset is returned under "_iocs" for the
     caller to write as a separate file (data/iocs.json), so the main page stays small."""
     env = env if env is not None else dict(os.environ)
@@ -459,6 +460,13 @@ def build(prev: dict | None = None, env: dict | None = None, prev_iocs: list | N
     rk = _safe("RansomLook", fetch_ransomlook, [], status)
     victims = merge_victims(rl, rk)[:200] if (rl or rk) else prev.get("ransomware", [])
 
+    # Threat actors: MITRE ATT&CK (weekly) + ransomware group profiles --------
+    attack = actors.load_attack(lambda u: http_get(u, timeout=120), prev_actors, status,
+                                int(env.get("ATTACK_TTL_DAYS", 7)))
+    rl_groups = _safe("ransomware.live groups", lambda: actors.parse_rl_groups(get_json(actors.RL_GROUPS)), {}, status)
+    claim_hist = actors.claim_history(victims, prev.get("ransomware_hist", {}))
+    profiles = actors.ransomware_profiles(victims, claim_hist, rl_groups, attack)
+
     # Breaches & IOCs ------------------------------------------------------
     breaches = _safe("Have I Been Pwned", fetch_hibp, prev.get("breaches", []), status)
     breach_feed = breach_feeds.collect(lambda u: http_get(u), prev.get("breach_feed"), breaches, status)
@@ -518,8 +526,13 @@ def build(prev: dict | None = None, env: dict | None = None, prev_iocs: list | N
         "ioc_types": ioc_sum["types"],
         "news": news[:40],
         "outages": outages,
+        "ransomware_hist": claim_hist,
+        "group_index": [{"name": g["name"], "claims_30d": g["claims_30d"], "attack": [a["id"] for a in g["attack"]]}
+                        for g in profiles],
         "source_status": status,
         "_iocs": all_iocs,
+        "_groups": profiles,
+        "_actors": attack,
     }
 
 

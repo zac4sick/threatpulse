@@ -72,6 +72,27 @@ URLHAUS = {"query_status": "ok", "urls": [
 BAZAAR = {"query_status": "ok", "data": [
     {"sha256_hash": "a" * 64, "md5_hash": "b" * 32, "sha1_hash": "c" * 40, "signature": "AgentTesla",
      "first_seen": TODAY + " 02:00:00", "file_type": "exe", "tags": ["exe"]}]}
+ATTACK = {"type": "bundle", "objects": [
+    {"type": "x-mitre-collection", "id": "x-mitre-collection--1", "x_mitre_version": "20.1"},
+    {"type": "intrusion-set", "id": "intrusion-set--1", "name": "Sidewinder", "aliases": ["Sidewinder", "Rattlesnake"],
+     "description": "[Sidewinder](https://attack.mitre.org/groups/G0121) targets government in Pakistan and Sri Lanka.(Citation: X) More.",
+     "modified": "2026-10-01T00:00:00Z", "created": "2020-01-01T00:00:00Z",
+     "external_references": [{"source_name": "mitre-attack", "external_id": "G0121", "url": "https://attack.mitre.org/groups/G0121"}]},
+    {"type": "intrusion-set", "id": "intrusion-set--old", "name": "Gone", "revoked": True, "external_references": [
+        {"source_name": "mitre-attack", "external_id": "G9999"}]},
+    {"type": "attack-pattern", "id": "attack-pattern--1", "name": "Phishing",
+     "kill_chain_phases": [{"kill_chain_name": "mitre-attack", "phase_name": "initial-access"}],
+     "external_references": [{"source_name": "mitre-attack", "external_id": "T1566"}]},
+    {"type": "malware", "id": "malware--1", "name": "Akira", "x_mitre_aliases": ["Akira"], "description": "Ransomware.",
+     "external_references": [{"source_name": "mitre-attack", "external_id": "S1129", "url": "https://attack.mitre.org/software/S1129"}]},
+    {"type": "relationship", "relationship_type": "uses", "source_ref": "intrusion-set--1", "target_ref": "attack-pattern--1"},
+    {"type": "relationship", "relationship_type": "uses", "source_ref": "intrusion-set--1", "target_ref": "malware--1"}]}
+RL_GROUPS = [{"name": "akira", "altname": None, "added_date": "2023-04-26",
+              "description": "Akira <br> emerged in 2023.", "url": "https://www.ransomware.live/group/akira",
+              "locations": [{"fqdn": "akiraxyz.onion", "slug": "http://akiraxyz.onion"}],
+              "ttps": [{"tactic_name": "Initial Access", "techniques": [
+                  {"technique_id": "T1133", "technique_name": "External Remote Services", "technique_details": "VPN creds"}]}],
+              "tools": [{"CredentialTheft": ["Mimikatz"]}]}]
 RSS = (b"<rss><channel><item><title>Fortinet flaw CVE-2026-0001 exploited</title><link>https://news.example/a</link>"
        b"<description>Attacks seen in Sri Lanka</description><pubDate>Sun, 08 Nov 2026</pubDate></item></channel></rss>")
 
@@ -79,6 +100,8 @@ RSS = (b"<rss><channel><item><title>Fortinet flaw CVE-2026-0001 exploited</title
 @pytest.fixture
 def offline(monkeypatch):
     def fake_get(url, headers=None, timeout=30):
+        if "ransomware.live/v2/groups" in url:
+            return json.dumps(RL_GROUPS).encode()
         for key, body in [("known_exploited", KEV), ("epss", EPSS), ("nvd.nist", NVD),
                           ("ransomware.live", RANSOMWARE_LIVE), ("ransomlook", RANSOMLOOK), ("haveibeenpwned", HIBP)]:
             if key in url:
@@ -98,6 +121,10 @@ def offline(monkeypatch):
             return json.dumps(URLHAUS).encode()
         if "feodotracker" in url:
             return json.dumps(FEODO).encode()
+        if "attack-stix-data" in url:
+            return json.dumps(ATTACK).encode()
+        if "ransomware.live/v2/groups" in url:
+            return json.dumps(RL_GROUPS).encode()
         if "feed" in url:
             return RSS
         raise OSError(f"unexpected url {url}")
@@ -307,3 +334,41 @@ def test_claude_summaries(offline):
 def test_no_ai_without_key(offline):
     d = pipeline.build({}, {})
     assert all(v["ai"] is None for v in d["vulns"]) and "Claude summaries" not in d["source_status"]
+
+
+def test_threat_actors_and_group_profiles(offline):
+    d = pipeline.build({}, {})
+    attack, groups = d["_actors"], d["_groups"]
+    assert attack["version"] == "20.1" and [g["id"] for g in attack["groups"]] == ["G0121"]  # revoked dropped
+    sw = attack["groups"][0]
+    assert sw["techniques"] == ["T1566"] and sw["software"] == ["S1129"]
+    assert sw["south_asia"] == ["Pakistan", "Sri Lanka"] and "Citation" not in sw["description"]
+    assert "attack.mitre.org/groups" not in sw["description"]                  # markdown links flattened
+    assert attack["software"]["S1129"]["groups"] == ["G0121"]
+    akira = next(g for g in groups if g["name"] == "akira")
+    assert akira["ttps"][0]["id"] == "T1133" and akira["tools"] == {"CredentialTheft": ["Mimikatz"]}
+    link = akira["attack"][0]
+    assert link["id"] == "S1129" and "Name match" in link["evidence"] and link["groups"] == ["G0121"]
+    assert ".onion" not in json.dumps(groups)                                    # leak-site addresses never stored
+    assert d["ransomware_hist"]["akira"] and d["group_index"]
+
+
+def test_attack_cached_between_runs(offline, monkeypatch):
+    first = pipeline.build({}, {})
+    calls = []
+    real = pipeline.http_get
+    def counting(url, headers=None, timeout=30):
+        calls.append(url)
+        return real(url, headers, timeout)
+    monkeypatch.setattr(pipeline, "http_get", counting)
+    second = pipeline.build(first, {}, prev_actors=first["_actors"])
+    assert not any("attack-stix-data" in u for u in calls)
+    assert second["source_status"]["MITRE ATT&CK"]["cached"]
+
+
+def test_claim_history_keeps_older_days():
+    from app import actors
+    prev = {"LockBit": {"2026-01-01": 4}, "Akira": {"2025-01-01": 9}}
+    now = datetime(2026, 1, 20, tzinfo=timezone.utc)
+    h = actors.claim_history([{"group": "LockBit", "date": "2026-01-19"}, {"group": "LockBit", "date": "2026-01-19"}], prev, now=now)
+    assert h == {"LockBit": {"2026-01-01": 4, "2026-01-19": 2}}                   # >90 days dropped

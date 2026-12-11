@@ -41,6 +41,7 @@
       <a href="#breaches" data-tab="breaches">Data breaches <span class="count" id="cBreach"></span></a>
       <a href="#outages" data-tab="outages">Outages <span class="count" id="cOut"></span></a>
       <a href="#intel" data-tab="intel">IOC search</a>
+      <a href="#actors" data-tab="actors">Threat actors</a>
       <a href="#trends" data-tab="trends">Trends</a>
       <a href="#sources" data-tab="sources">Sources</a>
     </nav>
@@ -129,6 +130,11 @@
     <p class="note"><b>Leak reports are claims.</b> They come from researchers who monitor criminal forums and Telegram. ThreatPulse links only to their write-ups and never stores or links leaked data.</p>
     <a class="hibp" href="https://haveibeenpwned.com/" target="_blank" rel="noopener noreferrer">
       <span><b>Is your email in a breach?</b> Check it for free on Have I Been Pwned</span><span aria-hidden="true">↗</span></a>
+    <div class="expo">
+      <label for="xq"><b>Exposure check</b> — is your company, or a supplier, named in a leak-site claim or breach report?</label>
+      <input class="field" id="xq" type="search" placeholder="e.g. example.lk or Example Holdings" autocomplete="off" spellcheck="false">
+      <div id="xres" aria-live="polite"></div>
+    </div>
     <div class="tools">
       <label class="search"><span class="sr">Search breaches</span>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -168,6 +174,26 @@
     <div id="intel"></div>
   </section>
 
+  <!-- Threat actors -->
+  <section class="panel" id="p-actors" aria-labelledby="h-actors" hidden>
+    <div class="ph"><div><h2 id="h-actors">Threat actors</h2><p>Who is active, how they operate, and the evidence behind each link.</p></div></div>
+    <div class="tools">
+      <div class="seg aseg" role="group" aria-label="Actor type">
+        <button type="button" data-view="ransom" aria-pressed="true">Ransomware groups</button>
+        <button type="button" data-view="apt" aria-pressed="false">ATT&amp;CK groups</button>
+      </div>
+      <label class="search"><span class="sr">Search actors</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="aq" type="search" placeholder="Name, alias, technique (T1566), tool or sector" autocomplete="off" spellcheck="false">
+      </label>
+      <button class="chip" type="button" id="asa" aria-pressed="false">South Asia</button>
+    </div>
+    <p class="note" id="anote"></p>
+    <div class="meta"><span id="acount" aria-live="polite"></span></div>
+    <div id="alist"></div>
+    <button class="btn more-btn" type="button" id="moreA" hidden>Show more</button>
+  </section>
+
   <!-- Sources -->
   <section class="panel" id="p-sources" aria-labelledby="h-sources" hidden>
     <div class="ph"><div><h2 id="h-sources">Sources &amp; data quality</h2><p>Every feed ThreatPulse uses, and how it answered on the last refresh.</p></div></div>
@@ -183,7 +209,7 @@
   <footer>
     <div id="status" aria-label="Data source health"></div>
     <p>Leak-site entries are claims, not confirmed breaches. Indicators are defanged for safety. AI summaries can be wrong; always check the linked advisory. Outage checks run hourly, so very short outages may be missed. Microsoft tiles show Microsoft's public status; issues affecting only one organisation appear in that organisation's Microsoft 365 admin center.</p>
-    <p>Data: CISA KEV, FIRST EPSS, NIST NVD, CVE.org (with CISA ADP), PoC-in-GitHub, Nuclei templates, abuse.ch URLhaus, MalwareBazaar and Feodo Tracker, Ransomware.live, RansomLook, abuse.ch ThreatFox, Have I Been Pwned, official vendor status pages, BleepingComputer, The Hacker News. Regional advisories: <a href="https://www.cert.gov.lk/" rel="noopener noreferrer" target="_blank">Sri Lanka CERT|CC</a>.</p>
+    <p>Data: CISA KEV, FIRST EPSS, NIST NVD, CVE.org (with CISA ADP), MITRE ATT&amp;CK, PoC-in-GitHub, Nuclei templates, abuse.ch URLhaus, MalwareBazaar and Feodo Tracker, Ransomware.live, RansomLook, abuse.ch ThreatFox, Have I Been Pwned, official vendor status pages, BleepingComputer, The Hacker News. Regional advisories: <a href="https://www.cert.gov.lk/" rel="noopener noreferrer" target="_blank">Sri Lanka CERT|CC</a>.</p>
   </footer>
 </main>
 
@@ -196,6 +222,7 @@
     <dl>
       <dt><span class="b risk Critical">Critical · 92</span> Risk score</dt><dd>ThreatPulse's own 0–100 score: exploitation evidence (35), CVSS (40), EPSS (15), ransomware use (5), automatable (5). Confirmed exploitation is never below High. Open a card's details to see every point. Critical ≥ 80 · High ≥ 60 · Medium ≥ 40 · Low ≥ 20.</dd>
       <dt>Public PoC · Nuclei</dt><dd>Exploit code or a scanner template is public. PoC repos are unverified and may be malicious; ThreatPulse never downloads them.</dd>
+      <dt>Threat actors</dt><dd>Ransomware groups come from leak-site claims and ransomware.live profiles; other groups from MITRE ATT&amp;CK. A group is linked to ATT&amp;CK only on an exact name or alias match, and the card says so. ThreatPulse never attributes activity itself.</dd>
       <dt>SSVC</dt><dd>CISA's assessment: is it exploited (none / PoC / active), can it be automated, and how much control an attacker gets.</dd>
       <dt>Exploited (CISA KEV)</dt><dd>CISA's Known Exploited Vulnerabilities list: flaws with evidence of real attacks. "Due" is the deadline US agencies must patch by — a good benchmark for anyone.</dd>
       <dt>EPSS</dt><dd>Exploit Prediction Scoring System: the probability this flaw is exploited in the next 30 days.</dd>

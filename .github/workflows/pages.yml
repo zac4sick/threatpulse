@@ -40,6 +40,9 @@ jobs:
           curl -fsS --proto '=https' --max-time 60 \
             "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/data/iocs.json" -o data/iocs.json \
             || echo "no previous IOC dataset (first run)"
+          curl -fsS --proto '=https' --max-time 60 \
+            "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/data/actors.json" -o data/actors.json \
+            || echo "no cached ATT&CK profiles (first run)"
 
       - name: Fetch, score and summarise
         env:   # secrets are scoped to this one step only
@@ -67,14 +70,14 @@ jobs:
           S5: ${{ secrets.TELEGRAM_BOT_TOKEN }}
         run: |
           for v in "$S1" "$S2" "$S3" "$S4" "$S5"; do
-            for f in data/data.json data/iocs.json; do
+            for f in data/*.json; do
               if [ -n "$v" ] && [ -f "$f" ] && grep -qF -- "$v" "$f"; then echo "::error::a secret value appears in $f"; exit 1; fi
             done
           done
           echo "no secret values in the published data"
 
       - name: Assemble site (SRI hashes, cache-busting, security.txt)
-        run: python3 -I scripts/build_site.py data/data.json _site data/iocs.json
+        run: python3 -I scripts/build_site.py data/data.json _site data
 
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:

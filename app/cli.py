@@ -18,9 +18,19 @@ try:
     prev_iocs = json.loads(ioc_path.read_text()).get("iocs", []) if ioc_path.exists() else []
 except (ValueError, AttributeError):
     prev_iocs = []
-data = pipeline.build(prev, prev_iocs=prev_iocs)
+actors_path = ioc_path.parent / "actors.json"
+try:
+    prev_actors = json.loads(actors_path.read_text()) if actors_path.exists() else None
+except ValueError:
+    prev_actors = None
+data = pipeline.build(prev, prev_iocs=prev_iocs, prev_actors=prev_actors)
 all_iocs = data.pop("_iocs")
+groups, attack = data.pop("_groups"), data.pop("_actors")
 store.save(data)
+dump = lambda obj: json.dumps(obj, ensure_ascii=False, separators=(",", ":"))  # noqa: E731
+if attack:
+    actors_path.write_text(dump(attack))
+(ioc_path.parent / "groups.json").write_text(dump({"generated": data["generated"], "groups": groups}))
 ioc_path.parent.mkdir(parents=True, exist_ok=True)
 ioc_path.write_text(json.dumps({"generated": data["generated"], "days": int(os.environ.get("IOC_DAYS", 7)),
                                 "count": len(all_iocs), "iocs": all_iocs}, ensure_ascii=False, separators=(",", ":")))

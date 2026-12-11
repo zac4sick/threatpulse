@@ -42,6 +42,10 @@ Every CVE is enriched from its official CVE.org record (vendor, product, affecte
 
 Indicators from ThreatFox, URLhaus, MalwareBazaar and Feodo Tracker are merged, de-duplicated and expired after 7 days, and published as `data/iocs.json` for the **IOC search** tab. Settings (repository variables, all optional): `IOC_DAYS` (7), `ENRICH_BUDGET` (250 CVE lookups per run), `ENRICH_TTL_HOURS` (24).
 
+## Threat actors and exposure check
+
+The **Threat actors** tab profiles ransomware groups with recent leak-site claims (claim counts, sectors, countries, documented TTPs and tools) and every MITRE ATT&CK group (aliases, techniques by tactic, software). Links between the two are exact name or alias matches only. The **exposure check** in Data breaches searches a company or domain across the claims and breach reports in the browser. Published as `data/groups.json` and `data/actors.json`; ATT&CK is re-read weekly.
+
 ## Host free on GitHub Pages (recommended, no card needed)
 
 GitHub Actions runs the refresh every hour and publishes the site to GitHub Pages. Actions minutes are free for public repos.
