@@ -70,7 +70,7 @@ The older P1–P4 label is kept only as the Telegram alert rule (P1 = KEV or ran
 | Leak-site claims (ransomware.live, RansomLook) | Claims per group per day, sectors, countries | Every run; 90-day rolling history |
 
 - **Attribution is never ThreatPulse's.** Group descriptions, techniques and software are exactly what ATT&CK or the profile source publishes, and each card names its source.
-- **Ransomware group ↔ ATT&CK links** are made only on an exact (case- and punctuation-insensitive) match between the group's name or alternative name and an ATT&CK software or group name or alias. The card shows the match as the evidence. No fuzzy or inferred links.
+- **Ransomware group ↔ ATT&CK links** are made only on an exact (case- and punctuation-insensitive) match between the group's name or alternative name and an ATT&CK software or group name or alias. The ATT&CK entry must itself describe ransomware, so a same-named but unrelated actor is never linked. The card shows the match as the evidence. No fuzzy or inferred links.
 - "Mentions South Asia" means the country is named in ATT&CK's own description of the group, not that ThreatPulse has assessed targeting.
 - Leak-site addresses in the profile source are discarded on read and never stored or published.
 

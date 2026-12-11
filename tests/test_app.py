@@ -350,6 +350,8 @@ def test_threat_actors_and_group_profiles(offline):
     link = akira["attack"][0]
     assert link["id"] == "S1129" and "Name match" in link["evidence"] and link["groups"] == ["G0121"]
     assert ".onion" not in json.dumps(groups)                                    # leak-site addresses never stored
+    from app import actors as act
+    assert act.attack_links("sidewinder", "", attack) == []   # same name, but ATT&CK doesn't describe ransomware
     assert d["ransomware_hist"]["akira"] and d["group_index"]
 
 

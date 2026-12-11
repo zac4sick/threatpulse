@@ -22,6 +22,7 @@ log = logging.getLogger("threatpulse.actors")
 
 ATTACK_URL = "https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/enterprise-attack/enterprise-attack.json"
 RL_GROUPS = "https://api.ransomware.live/v2/groups"
+SCHEMA = 2  # bump when the compact ATT&CK format changes, to force one re-parse
 SOUTH_ASIA = ["India", "Pakistan", "Sri Lanka", "Bangladesh", "Nepal", "Bhutan", "Maldives", "Afghanistan"]
 TAG = re.compile(r"<[^>]+>")
 CITE = re.compile(r"\(Citation:[^)]*\)")
@@ -69,6 +70,7 @@ def parse_attack(bundle: dict) -> dict:
             sid, url = _ext(o)
             if sid:
                 software[sid] = {"name": _txt(o.get("name"), 80), "type": o["type"], "url": url,
+                                 "ransomware": "ransom" in str(o.get("description", "")).lower(),
                                  "aliases": [_txt(a, 60) for a in (o.get("x_mitre_aliases") or [])][:8],
                                  "description": _sentences(o.get("description"), 2, 400), "groups": []}
     groups = {}
@@ -83,6 +85,7 @@ def parse_attack(bundle: dict) -> dict:
                 "aliases": [_txt(a, 60) for a in (o.get("aliases") or []) if a != o.get("name")][:12],
                 "description": _sentences(desc, 3, 700),
                 "modified": (o.get("modified") or "")[:10], "created": (o.get("created") or "")[:10],
+                "ransomware": "ransom" in desc.lower(),
                 "south_asia": sorted({c for c in SOUTH_ASIA if re.search(rf"\b{re.escape(c)}\b", desc)}),
                 "techniques": [], "software": [], "refs": sum(1 for r in o.get("external_references") or [] if r.get("url")),
             }
@@ -140,19 +143,21 @@ def parse_rl_groups(raw: list) -> dict[str, dict]:
 
 
 def attack_links(name: str, altname: str, attack: dict) -> list[dict]:
-    """Exact (normalised) name/alias match between a ransomware group and ATT&CK software or groups."""
+    """Exact (normalised) name/alias match between a ransomware group and ATT&CK software or groups.
+    The ATT&CK entry must itself describe ransomware, so a same-named but unrelated actor (for example
+    the 2014 espionage group "Inception") is never linked."""
     keys = {norm(name), norm(altname)} - {""}
     links = []
     for sid, s in (attack.get("software") or {}).items():
         names = {norm(s["name"])} | {norm(a) for a in s.get("aliases", [])}
-        if keys & names:
+        if keys & names and s.get("ransomware"):
             links.append({"kind": "software", "id": sid, "name": s["name"], "url": s["url"],
-                          "evidence": f"Name match with ATT&CK software {sid}", "groups": s.get("groups", [])})
+                          "evidence": f"Name match with ATT&CK software {sid}, which ATT&CK describes as ransomware", "groups": s.get("groups", [])})
     for g in attack.get("groups") or []:
         names = {norm(g["name"])} | {norm(a) for a in g.get("aliases", [])}
-        if keys & names:
+        if keys & names and g.get("ransomware"):
             links.append({"kind": "group", "id": g["id"], "name": g["name"], "url": g["url"],
-                          "evidence": f"Name or alias match with ATT&CK group {g['id']}"})
+                          "evidence": f"Name or alias match with ATT&CK group {g['id']}, which ATT&CK describes as using ransomware"})
     return links
 
 
@@ -217,12 +222,13 @@ def load_attack(http_get, prev_actors: dict | None, status: dict, ttl_days: int 
     """Return the compact ATT&CK dataset, re-parsing the bundle only when the cached copy is stale."""
     fetched = (prev_actors or {}).get("fetched", "")
     fresh = fetched and fetched >= (datetime.now(timezone.utc) - timedelta(days=ttl_days)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    if fresh and prev_actors.get("groups"):
+    if fresh and prev_actors.get("groups") and prev_actors.get("schema") == SCHEMA:
         status["MITRE ATT&CK"] = {"ok": True, "seconds": 0, "records": len(prev_actors["groups"]), "cached": True}
         return prev_actors
     try:
         data = parse_attack(json.loads(http_get(ATTACK_URL)))
         data["fetched"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        data["schema"] = SCHEMA
         status["MITRE ATT&CK"] = {"ok": True, "seconds": 0, "records": len(data["groups"])}
         return data
     except Exception as e:
