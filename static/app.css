@@ -286,3 +286,120 @@ footer{border-top:1px solid var(--line);margin-top:40px;padding:20px 0 40px;font
 .legend span{display:inline-flex;align-items:center;gap:4px}.dotsvg{width:10px;height:10px}
 .tbl .linkbtn{text-align:left}
 #glist .v small{display:block}
+
+/* =====================================================================
+   Responsive layout (desktop-wide, tablet, phone) + motion
+   ===================================================================== */
+:root{--ease:cubic-bezier(.2,.8,.2,1);--wrapmax:1480px}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{transition:background-color .3s,color .3s}
+.wrap{max-width:var(--wrapmax);padding-inline:max(clamp(14px,3vw,40px),env(safe-area-inset-left))}
+.top{transition:box-shadow .25s,background-color .3s}
+.top.scrolled{box-shadow:0 6px 24px -12px rgba(0,0,0,.45)}
+
+/* tabs: sliding underline + scroll hint on narrow screens */
+nav.tabs a{position:relative;border-bottom:0;transition:color .2s}
+nav.tabs a::after{content:"";position:absolute;left:10px;right:10px;bottom:0;height:2px;border-radius:2px;background:var(--ink);transform:scaleX(0);transition:transform .3s var(--ease)}
+nav.tabs a[aria-current=page]::after{transform:scaleX(1)}
+nav.tabs{mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent);-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 28px),transparent)}
+@media (min-width:1100px){nav.tabs{mask-image:none;-webkit-mask-image:none}}
+
+/* overview: hero + "do this first" left, tiles right on wide screens */
+.overview{display:block}
+@media (min-width:1000px){
+  .overview{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:24px;align-items:end;margin-top:6px}
+  .overview .tiles{grid-template-columns:repeat(2,1fr);margin:0}
+  .overview .tile{padding:16px 18px}.overview .tile b{font-size:30px}
+}
+
+/* multi-column content on wide screens */
+@media (min-width:1100px){
+  #list,#alist{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,540px),1fr));gap:12px;align-items:start}
+  #list .card,#alist .card{margin:0}
+  #list>.empty,#alist>.empty{grid-column:1/-1}
+  .tgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 18px;align-items:start}
+  .tgrid .tcell.wide{grid-column:1/-1}
+  #intel .list,#breaches .list,#rlist .list{column-gap:0}
+  .ph p{max-width:80ch}
+}
+@media (min-width:1500px){.grid{grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}}
+.tcell h3.sub{margin-top:22px}
+
+/* cards: hover lift (pointer devices only) */
+.card,.tile,.svc,.list,.card2{transition:transform .25s var(--ease),box-shadow .25s var(--ease),border-color .2s}
+@media (hover:hover){
+  .card:hover{transform:translateY(-2px);box-shadow:0 10px 28px -14px rgba(0,0,0,.45)}
+  .svc:hover{transform:translateY(-2px);border-color:var(--faint)}
+  .tile:hover{transform:translateY(-3px);box-shadow:0 12px 26px -16px rgba(0,0,0,.5)}
+  .v{transition:background-color .15s}.list .v:hover{background:var(--panel2)}
+}
+.btn,.chip,.iconbtn,.tile,.seg button{transition:transform .12s,background-color .2s,color .2s,border-color .2s}
+.btn:active,.chip:active,.iconbtn:active,.tile:active,.seg button:active{transform:scale(.96)}
+
+/* entrance: panel fade, items reveal as they scroll in */
+@keyframes panelIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+section.panel:not([hidden]){animation:panelIn .35s var(--ease) backwards}
+.rv{opacity:0;transform:translateY(10px)}
+.rv.in{opacity:1;transform:none;transition:opacity .45s var(--ease),transform .45s var(--ease)}
+@keyframes heroIn{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:none}}
+.hero .n{animation:heroIn .6s var(--ease) both}.hero .lbl{animation:heroIn .6s .08s var(--ease) both}.hero .sub{animation:heroIn .6s .16s var(--ease) both}
+.tiles .tile{animation:heroIn .5s var(--ease) backwards}
+.tiles .tile:nth-child(2){animation-delay:.06s}.tiles .tile:nth-child(3){animation-delay:.12s}.tiles .tile:nth-child(4){animation-delay:.18s}
+.first{animation:heroIn .5s .2s var(--ease) backwards}
+
+/* details open */
+@keyframes fadeDown{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+details[open]>*:not(summary){animation:fadeDown .25s var(--ease)}
+details>summary{transition:color .15s}details>summary:hover{color:var(--ink)}
+
+/* charts grow */
+@keyframes growY{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+@keyframes growX{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.chart rect.col,.spark rect{transform-box:fill-box;transform-origin:50% 100%;animation:growY .7s var(--ease) both}
+.hbar rect,.strip rect{transform-box:fill-box;transform-origin:0 50%;animation:growX .8s var(--ease) both}
+.chart rect.col:nth-child(3n){animation-delay:.05s}.chart rect.col:nth-child(3n+1){animation-delay:.1s}
+
+/* connections graph */
+@keyframes pop{from{opacity:0;transform:scale(.4)}to{opacity:1;transform:none}}
+@keyframes drawLine{from{stroke-dashoffset:200}to{stroke-dashoffset:0}}
+.ego line{stroke-dasharray:200;animation:drawLine .6s var(--ease) both}
+.ego .en{transform-box:fill-box;transform-origin:center;animation:pop .45s .15s var(--ease) both}
+.ego .en circle{transition:r .15s}.ego .en:hover circle{r:9}
+
+/* status dots breathe */
+@keyframes breathe{50%{opacity:.55}}
+.sdot.down,.sdot.degraded,.tickhead .live{animation:breathe 1.6s ease-in-out infinite}
+
+/* ---------- tablet */
+@media (max-width:900px){
+  .hero .n{font-size:84px}
+}
+/* ---------- phone */
+@media (max-width:640px){
+  .wrap{padding-inline:max(14px,env(safe-area-inset-left))}
+  body{font-size:15px}
+  .hero{padding:22px 0 6px;gap:4px}
+  .hero .n{font-size:68px}.hero .lbl{font-size:18px}
+  .tile b{font-size:22px}.tile{padding:11px 12px}
+  nav.tabs a{padding:11px 10px 12px;font-size:13.5px}
+  .chip{padding:7px 12px}
+  .tools{gap:6px}.tools select{flex:1 1 140px}.search{flex-basis:100%}
+  .ph{flex-direction:column;gap:4px}
+  .card{padding:12px 13px}.card h4{font-size:15.5px}
+  .row{gap:5px}.id{margin-left:0;width:100%}
+  .actions .btn{flex:1 1 auto;justify-content:center;padding:8px 10px}
+  .ego text:not(.center){display:none}
+  .tbl thead{display:none}
+  .tbl,.tbl tbody,.tbl tr,.tbl td{display:block;width:100%}
+  .tbl tr{padding:9px 0;border-bottom:1px solid var(--line)}
+  .tbl td{border:0;padding:2px 0}
+  .why th{white-space:normal}
+  .spark{width:110px}
+  .ghead{flex-wrap:wrap}
+  .ticker{font-size:12.5px}
+  footer{padding-bottom:calc(40px + env(safe-area-inset-bottom))}
+  .totop{bottom:calc(18px + env(safe-area-inset-bottom))}
+}
+@media (max-width:380px){.hero .n{font-size:58px}.tiles{gap:8px}}
+@media (prefers-reduced-motion:reduce){.rv{opacity:1;transform:none}.ego line{stroke-dasharray:none}}
+.card2 .chart{max-height:260px}

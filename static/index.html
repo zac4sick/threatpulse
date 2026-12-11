@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ThreatPulse — what needs patching right now</title>
 <meta name="description" content="Free live threat-intel dashboard: actively exploited vulnerabilities, ransomware leak-site claims, service outages, breaches and how to fix them.">
 <meta name="theme-color" content="#0b0d10">
@@ -52,18 +52,22 @@
 <main class="wrap" id="content">
   <div id="banner"></div>
 
+  <div class="overview">
+  <div class="ov-l">
   <section class="hero" aria-labelledby="heroL">
     <div class="n" id="heroN">–</div>
     <div class="lbl" id="heroL">actively exploited flaws added this week</div>
     <div class="sub">Confirmed attacked in the wild by CISA. These are the ones to patch first.</div>
   </section>
   <div id="first"></div>
+  </div>
 
   <div class="tiles">
     <button class="tile hot" type="button" data-go="vulns" data-chip="kev"><b id="sX">–</b><span>Exploited · 30 days</span></button>
     <button class="tile hot" type="button" data-go="vulns" data-chip="ransomware"><b id="sRw">–</b><span>Used by ransomware</span></button>
     <button class="tile warn" type="button" data-go="ransomware"><b id="sV">–</b><span id="sVl">Leak-site claims</span></button>
     <button class="tile" type="button" data-go="outages" id="tOut"><b id="sO">–</b><span>Service outages now</span></button>
+  </div>
   </div>
 
   <div class="tickhead" id="tickhead" hidden>

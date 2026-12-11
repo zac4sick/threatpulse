@@ -715,24 +715,75 @@
       el("h3", { class: "sub" }, "Most active ransomware groups"), el("div", { class: "card2" }, barList(t.top_groups)),
       el("h3", { class: "sub" }, "Most targeted sectors"), el("div", { class: "card2" }, barList(t.top_sectors)),
       el("h3", { class: "sub" }, "Most active malware families · 24 h"), el("div", { class: "card2" }, barList(t.top_malware)));
+    // pair each heading with its chart so wide screens can lay them out two per row
+    const box = $("trends"), kids = [...box.children], grid = el("div", { class: "tgrid" });
+    const lead = [];
+    for (let i = 0; i < kids.length; i++) {
+      if (kids[i].matches("h3.sub") && kids[i + 1]) {
+        grid.append(el("div", { class: "tcell" }, kids[i], kids[i + 1])); i++;
+      } else lead.push(kids[i]);
+    }
+    box.replaceChildren(...lead, grid);
   }
 
   // ------------------------------------------------------------------ hero, banner, footer
+  // ------------------------------------------------------------------ motion helpers
+  const REDUCED = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const counted = new WeakMap();
+  function countTo(node, to) {
+    const n = Number(to);
+    if (!Number.isFinite(n) || REDUCED || counted.get(node) === n) { node.textContent = to; counted.set(node, n); return; }
+    const from = counted.has(node) ? counted.get(node) : 0, t0 = performance.now(), dur = 700;
+    counted.set(node, n);
+    const step = t => {
+      const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      node.textContent = Math.round(from + (n - from) * e);
+      if (k < 1 && counted.get(node) === n) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+  let revealIO = null;
+  function setupReveal() {
+    if (REDUCED || !("IntersectionObserver" in window) || !("MutationObserver" in window)) return;
+    revealIO = new IntersectionObserver(es => es.forEach(e => {
+      if (!e.isIntersecting) return;
+      const t = e.target;
+      t.classList.add("in"); revealIO.unobserve(t);
+      const done = () => { t.classList.remove("rv", "in"); t.style.transitionDelay = ""; };
+      t.addEventListener("transitionend", done, { once: true });
+      setTimeout(done, 1200);  // in case transitionend never fires
+    }), { rootMargin: "0px 0px -4% 0px", threshold: 0.02 });
+    const SEL = ".card, .svc, .card2, .list > .v, .list > .day, .overall, .expo, .hibp";
+    new MutationObserver(muts => {
+      let i = 0;
+      for (const m of muts) for (const n of m.addedNodes) {
+        if (n.nodeType !== 1) continue;
+        const items = n.matches(SEL) ? [n] : [...n.querySelectorAll(SEL)];
+        for (const it of items) {
+          if (it.classList.contains("rv")) continue;
+          it.classList.add("rv");
+          it.style.transitionDelay = `${Math.min(i++, 12) * 35}ms`;  // CSSOM, allowed by the CSP
+          revealIO.observe(it);
+        }
+      }
+    }).observe($("content"), { childList: true, subtree: true });
+  }
+
   function renderHero() {
     const st = DATA.stats;
     $("updated").textContent = "Updated " + ago(DATA.generated);
     $("updated").title = new Date(DATA.generated).toLocaleString();
-    $("heroN").textContent = st.kev_7d;
+    countTo($("heroN"), st.kev_7d);
     $("heroN").classList.toggle("calm", st.kev_7d === 0);
     $("heroL").textContent = st.kev_7d === 0 ? "no new actively exploited flaws this week" : `actively exploited flaw${st.kev_7d === 1 ? "" : "s"} added this week`;
     $("dot").classList.toggle("calm", st.kev_7d === 0);
-    $("sX").textContent = st.exploited_30d;
-    $("sRw").textContent = st.ransomware_linked;
+    countTo($("sX"), st.exploited_30d);
+    countTo($("sRw"), st.ransomware_linked);
     const sa = S.region === "sa";
-    $("sV").textContent = sa ? st.victims_south_asia : st.victims;
+    countTo($("sV"), sa ? st.victims_south_asia : st.victims);
     $("sVl").textContent = sa ? "Leak claims · South Asia" : "Leak-site claims";
     const outN = (st.services_issues || 0) + (st.sites_down || 0);
-    $("sO").textContent = DATA.outages ? outN : "–";
+    if (DATA.outages) countTo($("sO"), outN); else $("sO").textContent = "–";
     $("tOut").className = "tile " + (outN ? "hot" : "good");
 
     // "Do this first": the P1 with the nearest CISA deadline, preferring your stack
@@ -794,6 +845,13 @@
   }
 
   function wire() {
+    setupReveal();
+    const topBar = document.querySelector(".top");
+    let ticking = false;
+    window.addEventListener("scroll", () => {
+      if (ticking) return; ticking = true;
+      requestAnimationFrame(() => { topBar.classList.toggle("scrolled", window.scrollY > 8); ticking = false; });
+    }, { passive: true });
     window.addEventListener("hashchange", () => show(location.hash.slice(1), true));
     $$(".tile").forEach(t => t.addEventListener("click", () => {
       if (t.dataset.chip) { S.chip = t.dataset.chip; S.vLimit = 20; if (DATA) renderVulns(); }
