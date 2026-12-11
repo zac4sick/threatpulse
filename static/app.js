@@ -741,6 +741,8 @@
       if (k < 1 && counted.get(node) === n) requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
+    // background tabs pause animation frames: make sure the real number always lands
+    setTimeout(() => { if (counted.get(node) === n) node.textContent = n; }, dur + 150);
   }
   let revealIO = null;
   function setupReveal() {
