@@ -747,14 +747,19 @@
   let revealIO = null;
   function setupReveal() {
     if (REDUCED || !("IntersectionObserver" in window) || !("MutationObserver" in window)) return;
-    revealIO = new IntersectionObserver(es => es.forEach(e => {
+    let ioAlive = false;
+    // safety net: if the observer never reports (hidden page, unusual webview), show everything
+    const unhideAll = () => { if (!ioAlive) $$(".rv").forEach(x => { x.classList.remove("rv", "in"); x.style.transitionDelay = ""; }); };
+    setTimeout(unhideAll, 2500);
+    document.addEventListener("visibilitychange", () => setTimeout(unhideAll, 600));
+    revealIO = new IntersectionObserver(es => { ioAlive = true; es.forEach(e => {
       if (!e.isIntersecting) return;
       const t = e.target;
       t.classList.add("in"); revealIO.unobserve(t);
       const done = () => { t.classList.remove("rv", "in"); t.style.transitionDelay = ""; };
       t.addEventListener("transitionend", done, { once: true });
       setTimeout(done, 1200);  // in case transitionend never fires
-    }), { rootMargin: "0px 0px -4% 0px", threshold: 0.02 });
+    }); }, { rootMargin: "0px 0px -4% 0px", threshold: 0.02 });
     const SEL = ".card, .svc, .card2, .list > .v, .list > .day, .overall, .expo, .hibp";
     new MutationObserver(muts => {
       let i = 0;
