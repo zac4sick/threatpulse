@@ -247,3 +247,22 @@ footer{border-top:1px solid var(--line);margin-top:40px;padding:20px 0 40px;font
   .v{flex-direction:column;gap:2px}.v .r{text-align:left}
 }
 @media (max-width:380px){.wrap{padding:0 12px}.seg button{padding:4px 6px}}
+
+/* risk categories (ThreatPulse risk score) */
+.card.Critical{border-left-color:var(--p1)}.card.High{border-left-color:var(--p2)}.card.Medium{border-left-color:var(--info)}.card.Low,.card.Informational{border-left-color:var(--p4)}
+.b.risk.Critical{background:var(--p1);border-color:var(--p1);color:#fff}
+.b.risk.High{background:var(--p2);border-color:var(--p2);color:#111}
+.b.risk.Medium{color:var(--info);border-color:color-mix(in srgb,var(--info) 60%,var(--line))}
+.b.risk.Low,.b.risk.Informational{color:var(--muted)}
+.why table{width:100%;border-collapse:collapse;font-size:13px;margin:6px 0}
+.why caption{text-align:left;font-weight:700;padding:4px 0}
+.why th,.why td{border-top:1px solid var(--line);padding:5px 6px;text-align:left;vertical-align:top}
+.why th{font-weight:600;white-space:nowrap}.why .pts{font-family:var(--mono);white-space:nowrap}
+.prov{color:var(--faint);font-size:12px}
+.ioc details.lk summary{cursor:pointer;color:var(--muted);font-size:12px;margin-top:2px}
+.ioc .mono{word-break:break-all}
+.tblwrap{overflow-x:auto}
+.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl th,.tbl td{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left}
+.tbl th{color:var(--muted);font-weight:600}
+.ioc small{display:block}

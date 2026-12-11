@@ -40,8 +40,9 @@
       <a href="#ransomware" data-tab="ransomware">Ransomware <span class="count" id="cRansom"></span></a>
       <a href="#breaches" data-tab="breaches">Data breaches <span class="count" id="cBreach"></span></a>
       <a href="#outages" data-tab="outages">Outages <span class="count" id="cOut"></span></a>
-      <a href="#intel" data-tab="intel">IOCs &amp; news</a>
+      <a href="#intel" data-tab="intel">IOC search</a>
       <a href="#trends" data-tab="trends">Trends</a>
+      <a href="#sources" data-tab="sources">Sources</a>
     </nav>
   </div>
 </div>
@@ -71,25 +72,28 @@
 
   <!-- Vulnerabilities -->
   <section class="panel" id="p-vulns" aria-labelledby="h-vulns">
-    <div class="ph"><div><h2 id="h-vulns">Vulnerabilities</h2><p>Ranked by real-world attacks first, then severity.</p></div></div>
+    <div class="ph"><div><h2 id="h-vulns">Vulnerabilities</h2><p>Ranked by the ThreatPulse risk score: evidence of attacks first, then severity and exploit likelihood.</p></div></div>
     <div class="tools">
       <label class="search"><span class="sr">Search vulnerabilities</span>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         <input id="q" type="search" placeholder="Search vendor, product or CVE" autocomplete="off"><kbd aria-hidden="true">/</kbd>
       </label>
       <select id="sort" aria-label="Sort by">
-        <option value="priority">Sort: Priority</option>
-        <option value="newest">Sort: Newest</option>
+        <option value="risk">Sort: Risk score</option>
+        <option value="newest">Sort: Newest published</option>
+        <option value="modified">Sort: Recently updated</option>
         <option value="due">Sort: Deadline</option>
         <option value="epss">Sort: Exploit chance</option>
       </select>
     </div>
     <div class="chips" role="group" aria-label="Quick filters">
       <button class="chip" type="button" data-chip="all" aria-pressed="true">All</button>
-      <button class="chip" type="button" data-chip="P1" aria-pressed="false">P1 · patch now</button>
-      <button class="chip" type="button" data-chip="P2" aria-pressed="false">P2</button>
-      <button class="chip" type="button" data-chip="P3" aria-pressed="false">P3</button>
+      <button class="chip" type="button" data-chip="Critical" aria-pressed="false">Critical</button>
+      <button class="chip" type="button" data-chip="High" aria-pressed="false">High</button>
+      <button class="chip" type="button" data-chip="Medium" aria-pressed="false">Medium</button>
+      <button class="chip" type="button" data-chip="Low" aria-pressed="false">Low</button>
       <button class="chip" type="button" data-chip="kev" aria-pressed="false">Exploited</button>
+      <button class="chip" type="button" data-chip="poc" aria-pressed="false">Exploit code public</button>
       <button class="chip" type="button" data-chip="ransomware" aria-pressed="false">Ransomware</button>
       <button class="chip" type="button" data-chip="watch" aria-pressed="false">★ My stack</button>
     </div>
@@ -153,8 +157,21 @@
 
   <!-- Breaches & IOCs -->
   <section class="panel" id="p-intel" aria-labelledby="h-intel" hidden>
-    <div class="ph"><div><h2 id="h-intel">Indicators &amp; news</h2><p>Fresh malware infrastructure to block, and the latest security headlines.</p></div></div>
+    <div class="ph"><div><h2 id="h-intel">IOC search</h2><p>Check an IP, domain, URL or file hash against fresh malware infrastructure. Defanged input (hxxp, [.]) works.</p></div></div>
+    <div class="tools">
+      <label class="search"><span class="sr">Search indicators</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="iq" type="search" placeholder="IP, domain, URL, hash or malware family" autocomplete="off" spellcheck="false">
+      </label>
+      <select id="it" aria-label="Indicator type"><option value="">All types</option><option value="ipv4:port">IP:port</option><option value="ipv4">IPv4</option><option value="domain">Domain</option><option value="url">URL</option><option value="sha256">SHA-256</option><option value="md5">MD5</option></select>
+    </div>
     <div id="intel"></div>
+  </section>
+
+  <!-- Sources -->
+  <section class="panel" id="p-sources" aria-labelledby="h-sources" hidden>
+    <div class="ph"><div><h2 id="h-sources">Sources &amp; data quality</h2><p>Every feed ThreatPulse uses, and how it answered on the last refresh.</p></div></div>
+    <div id="sources"></div>
   </section>
 
   <!-- Trends -->
@@ -166,7 +183,7 @@
   <footer>
     <div id="status" aria-label="Data source health"></div>
     <p>Leak-site entries are claims, not confirmed breaches. Indicators are defanged for safety. AI summaries can be wrong; always check the linked advisory. Outage checks run hourly, so very short outages may be missed. Microsoft tiles show Microsoft's public status; issues affecting only one organisation appear in that organisation's Microsoft 365 admin center.</p>
-    <p>Data: CISA KEV, FIRST EPSS, NIST NVD, Ransomware.live, RansomLook, abuse.ch ThreatFox, Have I Been Pwned, official vendor status pages, BleepingComputer, The Hacker News. Regional advisories: <a href="https://www.cert.gov.lk/" rel="noopener noreferrer" target="_blank">Sri Lanka CERT|CC</a>.</p>
+    <p>Data: CISA KEV, FIRST EPSS, NIST NVD, CVE.org (with CISA ADP), PoC-in-GitHub, Nuclei templates, abuse.ch URLhaus, MalwareBazaar and Feodo Tracker, Ransomware.live, RansomLook, abuse.ch ThreatFox, Have I Been Pwned, official vendor status pages, BleepingComputer, The Hacker News. Regional advisories: <a href="https://www.cert.gov.lk/" rel="noopener noreferrer" target="_blank">Sri Lanka CERT|CC</a>.</p>
   </footer>
 </main>
 
@@ -177,9 +194,9 @@
   <div class="dh"><h2 id="gTitle">How to read ThreatPulse</h2><button class="iconbtn" type="button" id="gClose" aria-label="Close">✕</button></div>
   <div class="db">
     <dl>
-      <dt><span class="b P1">P1</span> Patch now</dt><dd>Attackers are already using it (CISA confirmed), or ransomware gangs are.</dd>
-      <dt><span class="b P2">P2</span> Patch this week</dt><dd>Not confirmed yet, but EPSS says there's a 50%+ chance of attacks within 30 days.</dd>
-      <dt><span class="b P3">P3</span> Plan it</dt><dd>Serious (CVSS 7+), no sign of attacks yet.</dd>
+      <dt><span class="b risk Critical">Critical · 92</span> Risk score</dt><dd>ThreatPulse's own 0–100 score: exploitation evidence (35), CVSS (40), EPSS (15), ransomware use (5), automatable (5). Confirmed exploitation is never below High. Open a card's details to see every point. Critical ≥ 80 · High ≥ 60 · Medium ≥ 40 · Low ≥ 20.</dd>
+      <dt>Public PoC · Nuclei</dt><dd>Exploit code or a scanner template is public. PoC repos are unverified and may be malicious; ThreatPulse never downloads them.</dd>
+      <dt>SSVC</dt><dd>CISA's assessment: is it exploited (none / PoC / active), can it be automated, and how much control an attacker gets.</dd>
       <dt>Exploited (CISA KEV)</dt><dd>CISA's Known Exploited Vulnerabilities list: flaws with evidence of real attacks. "Due" is the deadline US agencies must patch by — a good benchmark for anyone.</dd>
       <dt>EPSS</dt><dd>Exploit Prediction Scoring System: the probability this flaw is exploited in the next 30 days.</dd>
       <dt>CVSS</dt><dd>How bad the flaw is in theory, 0–10. High CVSS without attacks is less urgent than a lower score that's being exploited.</dd>

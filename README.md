@@ -36,6 +36,12 @@ Cloud Storage bucket: data.json + history/YYYY-MM-DD.json
 | **P4** | Everything else |
 | ★ | Matches your `WATCHLIST`, so it moves up one level |
 
+## Risk scoring and enrichment
+
+Every CVE is enriched from its official CVE.org record (vendor, product, affected versions, CVSS 3.1/4.0, CWE, patch and advisory links, CISA ADP SSVC), PoC-in-GitHub and the Nuclei template index, then ranked by the **ThreatPulse risk score**: an explainable 0–100 score (Critical / High / Medium / Low / Informational) whose every point is shown on the card. Source scores (CVSS, EPSS, KEV, SSVC) are never changed. See [docs/METHODOLOGY.md](docs/METHODOLOGY.md).
+
+Indicators from ThreatFox, URLhaus, MalwareBazaar and Feodo Tracker are merged, de-duplicated and expired after 7 days, and published as `data/iocs.json` for the **IOC search** tab. Settings (repository variables, all optional): `IOC_DAYS` (7), `ENRICH_BUDGET` (250 CVE lookups per run), `ENRICH_TTL_HOURS` (24).
+
 ## Host free on GitHub Pages (recommended, no card needed)
 
 GitHub Actions runs the refresh every hour and publishes the site to GitHub Pages. Actions minutes are free for public repos.

@@ -44,6 +44,34 @@ THREATFOX = {"query_status": "ok", "data": [
      "malware_printable": "Lumma Stealer", "confidence_level": 100, "first_seen": TODAY + " 05:00:00 UTC"},
     {"ioc": "1.2.3.4:443", "ioc_type": "ip:port", "threat_type": "botnet_cc",
      "malware_printable": "Cobalt Strike", "confidence_level": 50, "first_seen": TODAY + " 04:00:00 UTC"}]}
+CVE_RECORD = {"cveMetadata": {"cveId": "CVE-2026-0001", "state": "PUBLISHED", "datePublished": TODAY + "T00:00:00Z",
+                               "dateUpdated": TODAY + "T02:00:00Z", "assignerShortName": "fortinet"},
+              "containers": {"cna": {
+                  "affected": [{"vendor": "Fortinet", "product": "FortiOS",
+                                "versions": [{"version": "7.0.0", "lessThan": "7.0.15", "status": "affected"}]}],
+                  "descriptions": [{"lang": "en", "value": "Heap overflow."}],
+                  "metrics": [{"cvssV3_1": {"baseScore": 9.8, "baseSeverity": "CRITICAL", "vectorString": "CVSS:3.1/AV:N"}}],
+                  "problemTypes": [{"descriptions": [{"cweId": "CWE-122", "description": "Heap overflow"}]}],
+                  "references": [{"url": "https://fortiguard.com/psirt/X", "tags": ["vendor-advisory", "patch"]},
+                                 {"url": "javascript:alert(1)"}]},
+                  "adp": [{"providerMetadata": {"shortName": "CISA-ADP"}, "metrics": [
+                      {"other": {"type": "ssvc", "content": {"timestamp": TODAY, "options": [
+                          {"Exploitation": "active"}, {"Automatable": "yes"}, {"Technical Impact": "total"}]}}}]}]}}
+POC_LIST = [{"full_name": "someone/CVE-2026-0001", "html_url": "https://github.com/someone/CVE-2026-0001",
+             "stargazers_count": 12, "created_at": TODAY + "T00:00:00Z"},
+            {"full_name": "bad", "html_url": "http://evil.example/x"}]
+NUCLEI = (b'{"ID":"CVE-2026-0001","Info":{"Name":"FortiOS RCE"},"file_path":"http/cves/2026/CVE-2026-0001.yaml"}\n'
+          b'not json\n')
+FEODO = [{"ip_address": "1.2.3.4", "port": 443, "status": "online", "as_number": 64500, "as_name": "EXAMPLE",
+          "country": "nl", "first_seen": YDAY + " 01:00:00", "last_online": YDAY, "malware": "QakBot"},
+         {"ip_address": "5.6.7.8", "port": 80, "status": "offline", "first_seen": "2022-01-01 00:00:00",
+          "last_online": "2022-02-01", "malware": "Emotet"}]
+URLHAUS = {"query_status": "ok", "urls": [
+    {"url": "http://evil.example/payload.exe", "url_status": "online", "date_added": TODAY + " 03:00:00 UTC",
+     "threat": "malware_download", "tags": ["Lumma"], "urlhaus_reference": "https://urlhaus.abuse.ch/url/1/"}]}
+BAZAAR = {"query_status": "ok", "data": [
+    {"sha256_hash": "a" * 64, "md5_hash": "b" * 32, "sha1_hash": "c" * 40, "signature": "AgentTesla",
+     "first_seen": TODAY + " 02:00:00", "file_type": "exe", "tags": ["exe"]}]}
 RSS = (b"<rss><channel><item><title>Fortinet flaw CVE-2026-0001 exploited</title><link>https://news.example/a</link>"
        b"<description>Attacks seen in Sri Lanka</description><pubDate>Sun, 08 Nov 2026</pubDate></item></channel></rss>")
 
@@ -55,6 +83,18 @@ def offline(monkeypatch):
                           ("ransomware.live", RANSOMWARE_LIVE), ("ransomlook", RANSOMLOOK), ("haveibeenpwned", HIBP)]:
             if key in url:
                 return json.dumps(body).encode()
+        if "cvelistV5" in url:
+            if "CVE-2026-0001" in url:
+                return json.dumps(CVE_RECORD).encode()
+            raise OSError("HTTP Error 404: Not Found")
+        if "PoC-in-GitHub" in url:
+            if "CVE-2026-0001" in url:
+                return json.dumps(POC_LIST).encode()
+            raise OSError("HTTP Error 404: Not Found")
+        if "nuclei-templates" in url:
+            return NUCLEI
+        if "feodotracker" in url:
+            return json.dumps(FEODO).encode()
         if "feed" in url:
             return RSS
         raise OSError(f"unexpected url {url}")
@@ -72,6 +112,14 @@ def offline(monkeypatch):
 
     monkeypatch.setattr(pipeline, "http_get", fake_get)
     monkeypatch.setattr(pipeline, "http_post", fake_post)
+
+    def fake_form(url, fields, headers=None, timeout=30):
+        assert headers and headers.get("Auth-Key") == "k"
+        if "urlhaus" in url:
+            return json.dumps(URLHAUS).encode()
+        assert fields == {"query": "get_recent", "selector": "time"}
+        return json.dumps(BAZAAR).encode()
+    monkeypatch.setattr(pipeline, "http_post_form", fake_form)
     monkeypatch.setattr(pipeline.time, "sleep", lambda s: None)
 
     def no_status(url, timeout=15):
@@ -101,6 +149,48 @@ def test_build_end_to_end(offline):
     assert all(u.startswith("https://") for u in nvd["links"])  # javascript: ref dropped
 
 
+def test_enrichment_and_risk_score(offline):
+    d = pipeline.build({}, {"ABUSECH_AUTH_KEY": "k"})
+    kev, nvd = d["vulns"]
+    rec = kev["enrich"]["record"]
+    assert rec["affected"][0]["versions"] == ["7.0.0 < 7.0.15"] and rec["cwe"][0]["id"] == "CWE-122"
+    assert rec["has_patch_ref"] and rec["ssvc"]["exploitation"] == "active"
+    assert all(r["url"].startswith("https://") for r in rec["refs"])
+    assert kev["enrich"]["poc"]["count"] == 1                 # non-GitHub URL dropped
+    assert kev["nuclei"]["url"].endswith("CVE-2026-0001.yaml")
+    r = kev["risk"]
+    assert r["category"] == "Critical" and r["exploit"]["level"] == "active"
+    assert {f["name"] for f in r["factors"]} >= {"Exploitation evidence", "Severity (CVSS)"}
+    assert r["score"] == sum(f["points"] for f in r["factors"])  # explainable: points add up
+    assert r["cvss"]["source"] == "CVE.org (CNA)"
+    assert nvd["enrich"]["record"] is None and nvd["risk"]["cvss"]["source"] == "NVD"
+    assert nvd["risk"]["category"] == "Medium"                # CVSS 9.8 + EPSS 71%, no exploitation
+    assert "CVE.org" in kev["sources"] and kev["first_seen"] and kev["collected"]
+    # cached on the next run: no refetch within the TTL
+    again = pipeline.build(d, {})
+    assert again["vulns"][0]["enrich"]["enriched_at"] == kev["enrich"]["enriched_at"]
+    assert again["vulns"][0]["first_seen"] == kev["first_seen"]
+
+
+def test_risk_floor_and_categories():
+    from app import scoring
+    card = {"kev": True, "ransomware": False, "epss": 0.0, "cvss": None}
+    r = scoring.score(card)
+    assert r["score"] == 60 and r["category"] == "High" and r["floor"]
+    assert scoring.score({"kev": False, "ransomware": False, "epss": 0.01, "cvss": 5.0})["category"] == "Low"
+    assert [scoring.category(x) for x in (95, 60, 45, 25, 5)] == ["Critical", "High", "Medium", "Low", "Informational"]
+
+
+def test_ioc_classify_and_refang():
+    from app import iocs
+    assert iocs.classify("hxxp://Evil[.]example/a?b=1") == ("url", "http://evil.example/a?b=1")
+    assert iocs.classify("1.2.3.4:8080") == ("ipv4:port", "1.2.3.4:8080")
+    assert iocs.classify("2001:db8::1") == ("ipv6", "2001:db8::1")
+    assert iocs.classify("A" * 64) == ("sha256", "a" * 64)
+    assert iocs.classify("bad.example") == ("domain", "bad.example")
+    assert iocs.classify("not an ioc") is None and iocs.classify("javascript:alert(1)") is None
+
+
 def test_dark_web_merge_and_privacy(offline):
     d = pipeline.build({}, {})
     big = [v for v in d["ransomware"] if v["group"] == "qilin"]
@@ -115,8 +205,14 @@ def test_dark_web_merge_and_privacy(offline):
 def test_breaches_iocs_news(offline):
     d = pipeline.build({}, {"ABUSECH_AUTH_KEY": "k"})
     assert [b["title"] for b in d["breaches"]] == ["Example Shop"]  # sensitive breach excluded
-    assert [i["malware"] for i in d["iocs"]] == ["Lumma Stealer"]   # only confidence >= 75
-    assert d["stats"]["iocs_24h"] == 2
+    full = {(i["t"], i["v"]): i for i in d["_iocs"]}
+    url = full[("url", "http://evil.example/payload.exe")]
+    assert url["src"] == ["ThreatFox", "URLhaus"] and url["c"] == 100   # de-duplicated across feeds
+    assert ("sha256", "a" * 64) in full and ("ipv4:port", "1.2.3.4:443") in full
+    assert full[("ipv4:port", "1.2.3.4:443")]["src"] == ["Feodo Tracker", "ThreatFox"]
+    assert ("ipv4:port", "5.6.7.8:80") not in full                     # offline since 2022: expired
+    assert all(i["confidence"] >= 75 for i in d["iocs"])               # overview sample
+    assert d["stats"]["iocs_total"] == 3
     assert d["news"][0]["south_asia"] and d["news"][0]["cves"] == ["CVE-2026-0001"]
 
 

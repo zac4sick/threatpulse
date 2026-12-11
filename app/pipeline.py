@@ -15,7 +15,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 
-from . import breaches as breach_feeds, uptime
+from . import breaches as breach_feeds, enrich, iocs as ioc_feeds, scoring, uptime
 
 log = logging.getLogger("threatpulse.pipeline")
 UA = "ThreatPulse/1.0 (open-source threat dashboard)"
@@ -56,6 +56,14 @@ def http_post(url: str, body: dict, headers: dict | None = None, timeout: int = 
     req = urllib.request.Request(
         url, data=json.dumps(body).encode(), method="POST",
         headers={"User-Agent": UA, "Content-Type": "application/json", **(headers or {})})
+    with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310
+        return r.read()
+
+
+def http_post_form(url: str, fields: dict, headers: dict | None = None, timeout: int = 30) -> bytes:
+    req = urllib.request.Request(
+        url, data=urllib.parse.urlencode(fields).encode(), method="POST",
+        headers={"User-Agent": UA, "Content-Type": "application/x-www-form-urlencoded", **(headers or {})})
     with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310
         return r.read()
 
@@ -355,7 +363,9 @@ def ai_summary(card: dict, prov: dict) -> dict:
 
 
 # --------------------------------------------------------------------------- build
-def build(prev: dict | None = None, env: dict | None = None) -> dict:
+def build(prev: dict | None = None, env: dict | None = None, prev_iocs: list | None = None) -> dict:
+    """Returns the site's data.json dict. The full IOC dataset is returned under "_iocs" for the
+    caller to write as a separate file (data/iocs.json), so the main page stays small."""
     env = env if env is not None else dict(os.environ)
     prev = prev or {}
     now = datetime.now(timezone.utc)
@@ -381,16 +391,50 @@ def build(prev: dict | None = None, env: dict | None = None) -> dict:
     epss = _safe("FIRST EPSS", lambda: fetch_epss(sorted(cards)), {}, status)
     news = _safe("News RSS", fetch_news, prev.get("news", []), status)
     prev_cards = {c["id"]: c for c in prev.get("vulns", [])}
+
+    # Enrichment: official CVE record (+ CISA ADP/SSVC), public PoC repos, Nuclei templates
+    nuclei = _safe("Nuclei templates", lambda: enrich.parse_nuclei_index(http_get(enrich.NUCLEI_INDEX, timeout=60)), {}, status)
+    enriched = enrich.enrich_all(sorted(cards), {k: v.get("enrich") for k, v in prev_cards.items() if v.get("enrich")},
+                                 lambda u: http_get(u, timeout=20), status,
+                                 ttl_hours=int(env.get("ENRICH_TTL_HOURS", 24)), budget=int(env.get("ENRICH_BUDGET", 250)))
+    stamp = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    today = now.strftime("%Y-%m-%d")
     for c in cards.values():
-        c["epss"] = round(epss.get(c["id"], prev_cards.get(c["id"], {}).get("epss", 0.0)), 4)
+        old = prev_cards.get(c["id"], {})
+        c["epss"] = round(epss.get(c["id"], old.get("epss", 0.0)), 4)
+        hist = [h for h in old.get("epss_hist", []) if h[0] != today][-29:]
+        if c["id"] in epss:
+            hist.append([today, c["epss"]])
+        c["epss_hist"] = hist
+        c["enrich"] = enriched.get(c["id"])
+        c["nuclei"] = nuclei.get(c["id"])
+        rec = (c["enrich"] or {}).get("record") or {}
+        if rec.get("affected") and (not c["vendor"] or not c["product"]):
+            a = rec["affected"][0]
+            c["vendor"], c["product"] = a["vendor"], a["product"]
+            c["title"] = nice_title(a["vendor"], a["product"]) or c["id"]
+        if rec.get("description"):  # one copy of the text: card summary, not inside the record
+            if not c.get("summary"):
+                c["summary"] = rec["description"][:600]
+            rec["description"] = ""
+        c["published"] = rec.get("published") or c.get("date", "")
+        c["modified"] = rec.get("modified", "")
         hay = f"{c['vendor']} {c['product']}".lower()
         c["watch"] = any(w in hay for w in watch)
-        c["priority"] = priority(c["kev"], c["ransomware"], c["epss"], c["cvss"], c["watch"])
+        c["priority"] = priority(c["kev"], c["ransomware"], c["epss"], c["cvss"], c["watch"])  # alert rule
+        c["risk"] = scoring.score(c)
         c["news"] = [{"title": n["title"], "link": n["link"], "source": n["source"]}
                      for n in news if c["id"] in n.get("cves", [])][:3]
-        c["ai"] = prev_cards.get(c["id"], {}).get("ai")  # reuse: each CVE is summarised once
-    vulns = sorted(cards.values(),
-                   key=lambda c: (PRIORITY_ORDER[c["priority"]], -int(c["date"].replace("-", "") or 0)))
+        c["ai"] = old.get("ai")  # reuse: each CVE is summarised once
+        # provenance
+        c["first_seen"] = old.get("first_seen") or stamp
+        c["collected"] = stamp
+        c["sources"] = [s for s, on in (("CISA KEV", c["kev"]), ("NIST NVD", not c["kev"] or c["cvss"]),
+                                         ("CVE.org", bool(rec)), ("CISA ADP", bool(rec.get("ssvc") or (rec.get("cvss") or {}).get("adp"))),
+                                         ("FIRST EPSS", c["id"] in epss),
+                                         ("PoC-in-GitHub", bool(((c["enrich"] or {}).get("poc") or {}).get("count"))),
+                                         ("Nuclei", bool(c["nuclei"]))) if on]
+    vulns = sorted(cards.values(), key=lambda c: (-c["risk"]["score"], -int(c["date"].replace("-", "") or 0)))
 
     # AI summaries: most urgent first, capped per run; the backlog fills in over the next runs
     prov = ai_provider(env)
@@ -418,12 +462,9 @@ def build(prev: dict | None = None, env: dict | None = None) -> dict:
     # Breaches & IOCs ------------------------------------------------------
     breaches = _safe("Have I Been Pwned", fetch_hibp, prev.get("breaches", []), status)
     breach_feed = breach_feeds.collect(lambda u: http_get(u), prev.get("breach_feed"), breaches, status)
-    iocs: list[dict] = prev.get("iocs", [])
-    if env.get("ABUSECH_AUTH_KEY"):
-        iocs = _safe("abuse.ch ThreatFox", lambda: fetch_threatfox(env["ABUSECH_AUTH_KEY"]), iocs, status)
-    families: dict[str, int] = {}
-    for i in iocs:
-        families[i["malware"]] = families.get(i["malware"], 0) + 1
+    all_iocs = ioc_feeds.collect(lambda u: http_get(u, timeout=60), http_post, http_post_form,
+                                 env.get("ABUSECH_AUTH_KEY"), prev_iocs or [], int(env.get("IOC_DAYS", 7)), status)
+    ioc_sum = ioc_feeds.summary(all_iocs)
 
     # Trends ---------------------------------------------------------------
     kev_by_week: dict[str, int] = {}
@@ -454,22 +495,30 @@ def build(prev: dict | None = None, env: dict | None = None) -> dict:
             "ransomware_linked": sum(1 for c in vulns if c["ransomware"]),
             "victims": len(victims),
             "victims_south_asia": sum(1 for v in victims if v.get("south_asia")),
-            "iocs_24h": len(iocs),
+            "iocs_24h": ioc_sum["new_24h"],
+            "iocs_total": ioc_sum["total"],
             "breach_reports_7d": sum(1 for b in breach_feed if (b["date"] or "") >= week),
             "leak_reports_7d": sum(1 for b in breach_feed if b["kind"] == "leak" and (b["date"] or "") >= week),
             "services_issues": sum(1 for x in outages["services"] if x["state"] in ("down", "degraded")),
             "sites_down": sum(1 for x in outages["sites"] if x["state"] == "down"),
         },
         "trends": {"kev_by_week": dict(sorted(kev_by_week.items())), "top_groups": top(groups),
-                   "top_sectors": top(sectors, 6), "top_malware": top(families)},
+                   "top_sectors": top(sectors, 6), "top_malware": ioc_sum["top_malware"]},
+        "risk_counts": {cat: sum(1 for c in vulns if c["risk"]["category"] == cat)
+                        for cat in ("Critical", "High", "Medium", "Low", "Informational")},
         "vulns": vulns,
         "ransomware": victims,
         "breaches": breaches,
         "breach_feed": breach_feed,
-        "iocs": sorted((i for i in iocs if i["confidence"] >= 75), key=lambda i: i["first_seen"], reverse=True)[:40],
+        # compact recent sample for the overview; the full searchable set is data/iocs.json
+        "iocs": [{"ioc": i["v"], "type": i["t"], "threat": i.get("threat", ""), "malware": i["m"],
+                  "confidence": i["c"], "first_seen": (i.get("fs") or "")[:16].replace("T", " "),
+                  "sources": i["src"]} for i in all_iocs if i["c"] >= 75][:40],
+        "ioc_types": ioc_sum["types"],
         "news": news[:40],
         "outages": outages,
         "source_status": status,
+        "_iocs": all_iocs,
     }
 
 

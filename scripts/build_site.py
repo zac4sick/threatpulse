@@ -5,7 +5,7 @@ Security hardening applied at build time:
   * Subresource Integrity (sha384) on every script and stylesheet, so a modified file is refused by the browser.
   * Cache-busting (?v=<hash>) so a cached page never mixes old and new files.
   * /.well-known/security.txt (RFC 9116) pointing to the repo's security policy.
-Usage: python3 scripts/build_site.py <data.json> <out_dir>
+Usage: python3 scripts/build_site.py <data.json> <out_dir> [iocs.json]
 """
 import base64
 import hashlib
@@ -25,7 +25,7 @@ def sri(path: Path) -> tuple[str, str]:
     return "sha384-" + base64.b64encode(hashlib.sha384(raw).digest()).decode(), hashlib.sha256(raw).hexdigest()[:10]
 
 
-def main(data: str, out: str) -> None:
+def main(data: str, out: str, iocs: str | None = None) -> None:
     out_dir = Path(out)
     if out_dir.exists():
         shutil.rmtree(out_dir)
@@ -46,6 +46,9 @@ def main(data: str, out: str) -> None:
     (out_dir / "index.html").write_text(html)
 
     shutil.copy2(data, out_dir / "data.json")
+    (out_dir / "data").mkdir()
+    if iocs and Path(iocs).exists():
+        shutil.copy2(iocs, out_dir / "data" / "iocs.json")
     expires = (datetime.now(timezone.utc) + timedelta(days=180)).strftime("%Y-%m-%dT%H:%M:%SZ")
     (out_dir / ".well-known" / "security.txt").write_text(
         f"Contact: {REPO}/security/advisories/new\n"
@@ -57,4 +60,4 @@ def main(data: str, out: str) -> None:
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:3])
+    main(*sys.argv[1:4])

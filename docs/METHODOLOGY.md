@@ -1,0 +1,70 @@
+# ThreatPulse methodology
+
+ThreatPulse collects public, free threat intelligence, enriches it, and ranks it. This page explains what each number means, where it comes from, and which numbers are ThreatPulse's own.
+
+## Source scores and derived scores
+
+Source scores are shown exactly as the source published them and are never changed:
+
+| Score | Publisher | Meaning |
+|---|---|---|
+| CVSS 3.1 / 4.0 | The vendor (CNA) via CVE.org, CISA ADP, or NIST NVD | Technical severity if exploited. Says nothing about whether anyone is exploiting it. |
+| EPSS | FIRST | Probability (0–100%) of exploitation activity in the next 30 days. |
+| KEV | CISA | Listed = exploitation in the wild is confirmed. |
+| SSVC | CISA ADP ("Vulnrichment") | Exploitation: none / poc / active · Automatable: yes / no · Technical impact: partial / total. |
+| IOC confidence | abuse.ch | The reporter's confidence (ThreatFox) or a fixed confidence per feed (below). |
+
+The **ThreatPulse Risk Score (TRS)** is derived. It is always labelled as ThreatPulse's, and every point it awards is shown on the card under "Why this score".
+
+## ThreatPulse Risk Score (v1.1)
+
+| Factor | Max | Rule |
+|---|---|---|
+| Exploitation evidence | 35 | 35 if exploitation is confirmed (CISA KEV, or CISA SSVC "active"). 20 if public exploit code exists (SSVC "poc", an exploit-tagged reference in the CVE record, a PoC-in-GitHub repository, or a Nuclei template). |
+| Severity | 40 | CVSS base score × 4. Vendor (CNA) score preferred, then CISA ADP, then NVD. |
+| Exploit likelihood | 15 | 15 × min(1, EPSS ÷ 30%). |
+| Ransomware use | 5 | CISA KEV marks known use in ransomware campaigns. |
+| Automatable | 5 | CISA SSVC automatable = yes (an attacker can exploit it at scale without interaction). |
+| Floor | — | Confirmed exploitation never scores below 60 (High). |
+
+Categories: **Critical** ≥ 80 · **High** 60–79 · **Medium** 40–59 · **Low** 20–39 · **Informational** < 20.
+
+Why it is weighted this way: most CVEs with a high CVSS are never exploited, and most exploitation hits a small set of CVEs. Evidence of exploitation therefore carries the most weight, and a CVSS 9.8 that nobody is exploiting lands in Medium, not Critical. Known missing inputs score 0 and the card shows how many of the five inputs were known ("4/5 inputs known"), so a low score with few inputs reads as "unknown", not "safe".
+
+The older P1–P4 label is kept only as the Telegram alert rule (P1 = KEV or ransomware-linked).
+
+### Caveats
+
+- **Public PoC repositories are unverified.** Many GitHub "PoC" repos are fake, broken, or malware aimed at researchers. ThreatPulse lists the name, link and star count only; it never downloads or runs them. Do not run them outside an isolated lab.
+- A Nuclei template means a scanner can detect the issue at scale; it is evidence of weaponisation, not of attacks.
+- Affected versions come from the vendor's CVE record and may be incomplete. Always confirm against the vendor advisory linked on the card.
+
+## Enrichment sources
+
+| Source | What it adds | Refresh |
+|---|---|---|
+| CVE.org (CVEProject/cvelistV5) | Vendor, product, affected versions, CVSS, CWE, reference tags (patch, vendor advisory, exploit), published and modified dates, CISA ADP container | Each CVE re-checked every 24 h; at most 250 lookups per run |
+| PoC-in-GitHub (nomi-sec) | Public repositories claiming an exploit | Same as above |
+| Nuclei templates (ProjectDiscovery) | Whether a public scanner template exists | Every run (one index file) |
+
+## Indicators of compromise (IOCs)
+
+| Feed | Types | Confidence used |
+|---|---|---|
+| ThreatFox | IP:port, domain, URL, hashes | The reporter's own confidence level |
+| URLhaus | Malware distribution URLs | 90 if online, 70 if offline |
+| MalwareBazaar | SHA-256 (with MD5 and SHA-1) of malware samples | 80 |
+| Feodo Tracker | Botnet C2 IP:port | 95 if online, 75 if offline |
+
+- **De-duplication:** one record per type + value. All reporting feeds are kept; an indicator reported by two or more feeds gains +10 confidence (corroboration).
+- **Expiry:** an indicator stays only while it was seen in the last 7 days (`IOC_DAYS`). Infrastructure changes hands; old indicators cause false positives.
+- **Safety:** ThreatPulse never connects to, downloads from, or resolves an indicator. External lookup links open only when you click them.
+- Search accepts defanged input (`hxxp://`, `[.]`).
+
+## Provenance and freshness
+
+Every vulnerability card records its sources, when ThreatPulse first saw it (`first_seen`), when it was last collected (`collected`), and the CVE record's `published` and `modified` dates. The Sources tab shows each feed's health on the last run.
+
+## What ThreatPulse does not do
+
+It does not scrape criminal marketplaces, store stolen data or credentials, download malware, or attribute activity to a threat actor without published evidence.

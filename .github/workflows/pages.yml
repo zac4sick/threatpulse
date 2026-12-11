@@ -37,10 +37,14 @@ jobs:
           curl -fsS --proto '=https' --max-time 30 \
             "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/data.json" -o data/data.json \
             || echo "no previous data (first run)"
+          curl -fsS --proto '=https' --max-time 60 \
+            "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/data/iocs.json" -o data/iocs.json \
+            || echo "no previous IOC dataset (first run)"
 
       - name: Fetch, score and summarise
         env:   # secrets are scoped to this one step only
           DATA_PATH: data/data.json
+          IOC_PATH: data/iocs.json
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
           ABUSECH_AUTH_KEY: ${{ secrets.ABUSECH_AUTH_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -63,12 +67,14 @@ jobs:
           S5: ${{ secrets.TELEGRAM_BOT_TOKEN }}
         run: |
           for v in "$S1" "$S2" "$S3" "$S4" "$S5"; do
-            if [ -n "$v" ] && grep -qF -- "$v" data/data.json; then echo "::error::a secret value appears in data.json"; exit 1; fi
+            for f in data/data.json data/iocs.json; do
+              if [ -n "$v" ] && [ -f "$f" ] && grep -qF -- "$v" "$f"; then echo "::error::a secret value appears in $f"; exit 1; fi
+            done
           done
-          echo "no secret values in data.json"
+          echo "no secret values in the published data"
 
       - name: Assemble site (SRI hashes, cache-busting, security.txt)
-        run: python3 -I scripts/build_site.py data/data.json _site
+        run: python3 -I scripts/build_site.py data/data.json _site data/iocs.json
 
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:

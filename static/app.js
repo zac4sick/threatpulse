@@ -50,12 +50,14 @@
   let DATA = null;
   const S = {
     tab: "vulns", region: store.get("tp-region") === "sa" ? "sa" : "global",
-    chip: "all", q: "", sort: "priority", vLimit: 20, rq: "", rg: "", rLimit: 60, bq: "", bkind: "all", bLimit: 40,
+    chip: "all", q: "", sort: "risk", vLimit: 20, rq: "", rg: "", rLimit: 60, bq: "", bkind: "all", bLimit: 40,
   };
   const watchList = () => $("watch").value.split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
   const isWatched = v => v.watch || watchList().some(w => `${v.vendor} ${v.product} ${v.title}`.toLowerCase().includes(w));
   const PR = { P1: 0, P2: 1, P3: 2, P4: 3 };
-  const TABS = ["vulns", "ransomware", "breaches", "outages", "intel", "trends"];
+  const CATS = ["Critical", "High", "Medium", "Low", "Informational"];
+  const risk = v => v.risk || { score: 0, category: "Informational", factors: [] };
+  const TABS = ["vulns", "ransomware", "breaches", "outages", "intel", "trends", "sources"];
 
   // ------------------------------------------------------------------ vulnerabilities
   function vulnRows() {
@@ -64,12 +66,15 @@
       if (S.chip === "kev" && !v.kev) return false;
       if (S.chip === "ransomware" && !v.ransomware) return false;
       if (S.chip === "watch" && !isWatched(v)) return false;
-      if (/^P\d$/.test(S.chip) && v.priority !== S.chip) return false;
+      if (CATS.includes(S.chip) && risk(v).category !== S.chip) return false;
+      if (S.chip === "poc" && (risk(v).exploit || {}).level === "none known") return false;
       return !q || `${v.id} ${v.title} ${v.vendor} ${v.product} ${v.name || ""}`.toLowerCase().includes(q);
     });
     const by = {
+      risk: (a, b) => risk(b).score - risk(a).score || (b.date || "").localeCompare(a.date || ""),
       priority: (a, b) => PR[a.priority] - PR[b.priority] || (b.date || "").localeCompare(a.date || ""),
-      newest: (a, b) => (b.date || "").localeCompare(a.date || ""),
+      newest: (a, b) => (b.published || b.date || "").localeCompare(a.published || a.date || ""),
+      modified: (a, b) => (b.modified || "").localeCompare(a.modified || ""),
       due: (a, b) => (a.due || "9999").localeCompare(b.due || "9999"),
       epss: (a, b) => (b.epss || 0) - (a.epss || 0),
     }[S.sort];
@@ -85,25 +90,63 @@
     return el("span", { class: cls, title: `CISA deadline ${v.due}` }, txt);
   }
 
+  const SSVC_TXT = { active: "Exploitation: active", poc: "Exploitation: PoC", none: "Exploitation: none" };
+
+  function whyScore(r) {
+    return el("div", { class: "why" },
+      el("table", {}, el("caption", {}, `ThreatPulse risk score ${r.score}/100 · ${r.category} · ${r.completeness || ""}`),
+        el("tbody", {}, (r.factors || []).map(f => el("tr", {},
+          el("th", { scope: "row" }, f.name),
+          el("td", { class: "pts" }, `${f.points}/${f.max}`),
+          el("td", {}, f.evidence))))),
+      r.floor && el("p", { class: "fix" }, r.floor),
+      el("p", { class: "fix" }, "Derived by ThreatPulse; source scores are shown unchanged. ",
+        ext("https://github.com/zac4sick/threatpulse/blob/main/docs/METHODOLOGY.md", "How it's calculated")));
+  }
+
   function card(v) {
-    const ai = v.ai || {};
-    const advisory = (v.links || []).map(safeUrl).find(Boolean);
-    const more = el("details", { class: "more" }, el("summary", {}, "Details, sources & news"),
-      ai.prevent && ai.prevent.length > 0 && [el("p", {}, el("b", {}, "How to prevent")), el("ul", {}, ai.prevent.map(s => el("li", {}, s)))],
+    const ai = v.ai || {}, r = risk(v), en = v.enrich || {}, rec = en.record || {}, poc = en.poc || {}, ssvc = rec.ssvc || {};
+    const cv = r.cvss;
+    const advisory = (rec.refs || []).filter(x => x.tags.includes("vendor-advisory")).map(x => safeUrl(x.url)).find(Boolean)
+      || (v.links || []).map(safeUrl).find(Boolean);
+    const patch = (rec.refs || []).filter(x => x.tags.includes("patch")).map(x => safeUrl(x.url)).find(Boolean);
+    const aff = (rec.affected || []).filter(a => a.versions && a.versions.length);
+    const more = el("details", { class: "more" }, el("summary", {}, "Why this score, affected versions & sources"),
+      whyScore(r),
+      aff.length > 0 && [el("p", {}, el("b", {}, "Affected versions (from the vendor's CVE record)")),
+        el("ul", {}, aff.map(a => el("li", {}, `${a.product.toLowerCase().startsWith((a.vendor || "").toLowerCase()) ? a.product : `${a.vendor} ${a.product}`}: ${a.versions.join(", ")}`)))],
+      (rec.cwe || []).length > 0 && el("p", { class: "fix" }, el("b", {}, "Weakness: "), rec.cwe.map(c => c.name && c.name.startsWith(c.id) ? c.name : `${c.id}${c.name && c.name !== c.id ? " " + c.name : ""}`).join("; ")),
+      ai.prevent && ai.prevent.length > 0 && [el("p", {}, el("b", {}, "How to prevent")), el("ul", {}, ai.prevent.map(x => el("li", {}, x)))],
       ai.what && v.summary && el("p", { class: "fix" }, el("b", {}, "Official description: "), v.summary),
       v.name && el("p", { class: "fix" }, v.name),
       v.fix_full && el("p", { class: "fix" }, el("b", {}, "CISA required action: "), v.fix_full),
+      (poc.top || []).length > 0 && [el("p", {}, el("b", {}, `Public exploit code on GitHub (${poc.count}) · unverified`)),
+        el("p", { class: "fix" }, "Many PoC repos are fake or contain malware aimed at researchers. Never run them outside an isolated lab."),
+        el("ul", {}, poc.top.map(p => el("li", {}, ext(p.url, p.name), ` · ★${p.stars} · ${p.created}`)))],
+      v.nuclei && el("p", { class: "fix" }, el("b", {}, "Nuclei template: "), ext(v.nuclei.url, v.nuclei.name || "view template")),
+      el("p", {}, el("b", {}, "References")),
       el("ul", {},
-        (v.links || []).filter(safeUrl).map(u => el("li", {}, ext(u, host(u)))),
-        (v.news || []).filter(n => safeUrl(n.link)).map(n => el("li", {}, ext(n.link, `${n.source}: ${n.title}`)))));
-    return el("article", { class: "card " + v.priority, id: "v-" + v.id },
+        (rec.refs || []).filter(x => safeUrl(x.url)).map(x => el("li", {}, ext(x.url, host(x.url)), x.tags.length ? ` · ${x.tags.join(", ")}` : "")),
+        !(rec.refs || []).length && (v.links || []).filter(safeUrl).map(u => el("li", {}, ext(u, host(u)))),
+        (v.news || []).filter(n => safeUrl(n.link)).map(n => el("li", {}, ext(n.link, `${n.source}: ${n.title}`)))),
+      el("p", { class: "prov" }, [
+        `Sources: ${(v.sources || []).join(", ") || "—"}`,
+        rec.published && `Published ${rec.published}`, rec.modified && `modified ${rec.modified}`,
+        v.first_seen && `first seen here ${v.first_seen.slice(0, 10)}`,
+        en.enriched_at && `enriched ${ago(en.enriched_at)}`].filter(Boolean).join(" · ")));
+    return el("article", { class: "card " + r.category, id: "v-" + v.id },
       el("div", { class: "row" },
-        el("span", { class: "b " + v.priority, title: { P1: "Patch now", P2: "Patch this week", P3: "Plan the patch", P4: "Watch" }[v.priority] }, v.priority),
+        el("span", { class: "b risk " + r.category, title: "ThreatPulse risk score (derived) — open details for the breakdown" }, `${r.category} · ${Math.round(r.score)}`),
         isWatched(v) && el("span", { class: "b star" }, "★ Your stack"),
         v.kev && el("span", { class: "b hot", title: "Confirmed exploited in the wild (CISA KEV)" }, "Exploited"),
+        !v.kev && ssvc.exploitation === "active" && el("span", { class: "b hot", title: "CISA SSVC assessment" }, "Exploited (CISA SSVC)"),
         v.ransomware && el("span", { class: "b hot", title: "Used in ransomware campaigns" }, "Ransomware"),
-        v.epss >= 0.01 && el("span", { class: v.epss >= 0.5 ? "b warn" : "b", title: "Chance of exploitation in the next 30 days (EPSS)" }, `EPSS ${Math.round(v.epss * 100)}%`),
-        v.cvss > 0 && el("span", { class: "b", title: "Severity score (CVSS)" }, `CVSS ${v.cvss}`),
+        (poc.count > 0 || ssvc.exploitation === "poc") && el("span", { class: "b warn", title: "Public exploit code exists (unverified)" }, "Public PoC"),
+        v.nuclei && el("span", { class: "b warn", title: "A public Nuclei scanner template exists" }, "Nuclei"),
+        ssvc.automatable === "yes" && el("span", { class: "b", title: "CISA SSVC: exploitation can be automated" }, "Automatable"),
+        v.epss >= 0.01 && el("span", { class: v.epss >= 0.5 ? "b warn" : "b", title: "Chance of exploitation in the next 30 days (FIRST EPSS)" }, `EPSS ${Math.round(v.epss * 100)}%`),
+        cv && el("span", { class: "b", title: `${cv.vector || "CVSS"} · source: ${cv.source}` }, `CVSS ${cv.version === "3.x" ? "" : cv.version + " "}${cv.score}`),
+        patch && el("span", { class: "b ok", title: "The CVE record links a patch" }, "Patch available"),
         dueBadge(v),
         el("span", { class: "id" }, v.id)),
       el("h4", {}, v.title),
@@ -116,6 +159,7 @@
       el("p", { class: "fix" }, el("b", {}, "Fix: "), v.fix, v.date ? ` · Added ${relDay(v.date)}` : ""),
       el("div", { class: "actions" },
         advisory && ext(advisory, "Open advisory ↗", "btn"),
+        patch && patch !== advisory && ext(patch, "Patch ↗", "btn"),
         el("button", { class: "btn", type: "button", onclick: () => copy(v.id, v.id) }, "Copy CVE")),
       more);
   }
@@ -279,24 +323,107 @@
       el("div", { class: "grid" }, list.sort((a, b) => rank[a.state] - rank[b.state]).map(svcTile))]).flat());
   }
 
-  // ------------------------------------------------------------------ breaches & IOCs
+  // ------------------------------------------------------------------ IOCs
+  let IOCS = null, iocLoading = null;
+  const IOC_TYPES = { url: "URL", domain: "Domain", ipv4: "IPv4", "ipv4:port": "IP:port", ipv6: "IPv6", "ipv6:port": "IPv6:port", md5: "MD5", sha1: "SHA-1", sha256: "SHA-256" };
+  const refang = q => q.trim().replace(/^hxxp/i, "http").replace(/\[\.\]|\(\.\)|\{\.\}/g, ".").replace(/\[:\]/g, ":").toLowerCase();
+  function loadIocs() {
+    if (IOCS || iocLoading) return iocLoading;
+    iocLoading = fetch("data/iocs.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : { iocs: [] })
+      .then(j => { IOCS = Array.isArray(j.iocs) ? j.iocs : []; IOCS.days = j.days || 7; renderIntel(); })
+      .catch(() => { IOCS = []; renderIntel(); });
+    return iocLoading;
+  }
+  function iocHost(v, t) {
+    if (t === "url") { try { return new URL(v).hostname; } catch { return ""; } }
+    if (t.endsWith(":port")) return v.replace(/:\d+$/, "");
+    return v;
+  }
+  function lookups(i) {
+    const h = iocHost(i.v, i.t), enc = encodeURIComponent;
+    const isIp = /^ipv/.test(i.t), isHash = /^(md5|sha1|sha256)$/.test(i.t);
+    const L = [];
+    if (isHash) L.push(["VirusTotal", `https://www.virustotal.com/gui/file/${enc(i.v)}`], ["MalwareBazaar", `https://bazaar.abuse.ch/browse.php?search=${enc((i.t === "sha256" ? "sha256:" : i.t + ":") + i.v)}`]);
+    else if (isIp) L.push(["VirusTotal", `https://www.virustotal.com/gui/ip-address/${enc(h)}`], ["AbuseIPDB", `https://www.abuseipdb.com/check/${enc(h)}`], ["OTX", `https://otx.alienvault.com/indicator/ip/${enc(h)}`]);
+    else L.push(["VirusTotal", `https://www.virustotal.com/gui/domain/${enc(h)}`], ["OTX", `https://otx.alienvault.com/indicator/domain/${enc(h)}`], ["URLhaus", `https://urlhaus.abuse.ch/browse.php?search=${enc(h)}`]);
+    if (safeUrl(i.ref)) L.unshift(["Source report", i.ref]);
+    return L;
+  }
+  function iocRow(i) {
+    return el("div", { class: "v ioc" },
+      el("div", {},
+        el("div", { class: "mono" }, defang(i.v)),
+        el("small", {}, [IOC_TYPES[i.t] || i.t, i.threat && i.threat.replace(/_/g, " "), i.status, i.cc && regionName(i.cc), i.asname && `AS${i.asn} ${i.asname}`].filter(Boolean).join(" · ")),
+        el("small", {}, `Seen ${i.fs ? i.fs.slice(0, 16).replace("T", " ") : "?"} → ${i.ls ? i.ls.slice(0, 16).replace("T", " ") : "?"} UTC · ${i.src.join(" + ")}`),
+        el("details", { class: "lk" }, el("summary", {}, "Look up"),
+          el("p", { class: "fix" }, "Opens a third-party site in a new tab. Nothing is sent until you click."),
+          el("div", { class: "actions" }, lookups(i).map(([n, u]) => ext(u, n + " ↗", "btn"))))),
+      el("div", { class: "r" }, el("b", {}, i.m), el("br"),
+        el("small", { title: i.src.length > 1 ? "Reported by more than one feed (+10)" : "Source confidence" }, `${i.c}% confidence`), " ",
+        el("button", { class: "linkbtn", type: "button", onclick: () => copy(defang(i.v), "defanged indicator") }, "copy")));
+  }
+  function iocSearch(q, type) {
+    const n = refang(q);
+    if (!IOCS) return [];
+    let rows = IOCS.filter(i => !type || i.t === type);
+    if (!n) return rows;
+    const host = (() => { try { return /^https?:\/\//.test(n) ? new URL(n).hostname : n.replace(/:\d+$/, ""); } catch { return n; } })();
+    const exact = [], related = [];
+    for (const i of rows) {
+      const v = i.v.toLowerCase();
+      if (v === n || i.md5 === n || i.sha1 === n || (!/^https?:/.test(n) && iocHost(v, i.t) === host) || (/^https?:/.test(n) && i.t !== "url" && iocHost(v, i.t) === host)) exact.push(i);
+      else if (n.length >= 3 && (v.includes(n) || (host.length >= 4 && iocHost(v, i.t) === host) || i.m.toLowerCase().includes(n) || (i.tags || []).some(t => t.toLowerCase() === n))) related.push(i);
+    }
+    return exact.concat(related);
+  }
   function renderIntel() {
     const kids = [];
-    kids.push(el("h3", { class: "sub" }, "Fresh malicious indicators · last 24 h"),
-      el("p", { class: "note" }, el("b", {}, "Defanged."), " Block these in your firewall, DNS or EDR. Don't visit them."));
-    if (DATA.iocs.length) {
-      kids.push(el("div", { class: "list" }, DATA.iocs.slice(0, 30).map(i => el("div", { class: "v" },
-        el("div", {}, el("div", { class: "mono" }, defang(i.ioc)), el("small", {}, `${i.type} · ${i.threat.replace(/_/g, " ")}`)),
-        el("div", { class: "r" }, el("b", {}, i.malware), el("br"), el("small", {}, `${i.confidence}% confidence `),
-          el("button", { class: "linkbtn", type: "button", onclick: () => copy(defang(i.ioc), "indicator") }, "copy"))))));
-    } else kids.push(el("div", { class: "empty" }, "Add a free abuse.ch Auth-Key (ABUSECH_AUTH_KEY secret) to switch on live indicators."));
-
+    const q = ($("iq") && $("iq").value) || "", type = ($("it") && $("it").value) || "";
+    const st = DATA.stats || {};
+    kids.push(el("p", { class: "note" }, el("b", {}, "Defanged."), ` ${st.iocs_total || 0} indicators seen in the last ${(IOCS && IOCS.days) || 7} days from ThreatFox, URLhaus, MalwareBazaar and Feodo Tracker, ${st.iocs_24h || 0} new in 24 h. Indicators expire after 7 days without a sighting. ThreatPulse never visits them.`));
+    if (!IOCS) { loadIocs(); kids.push(el("div", { class: "sk" }), el("div", { class: "sk" })); }
+    else {
+      const all = iocSearch(q, type);
+      const nq = refang(q), hq = (() => { try { return /^https?:\/\//.test(nq) ? new URL(nq).hostname : nq.replace(/:\d+$/, ""); } catch { return nq; } })();
+      const exact = nq && all.length && (all[0].v.toLowerCase() === nq || all[0].md5 === nq || all[0].sha1 === nq || iocHost(all[0].v.toLowerCase(), all[0].t) === hq);
+      kids.push(el("div", { class: "meta" }, el("span", { "aria-live": "polite" },
+        !q ? `Newest ${Math.min(50, all.length)} of ${all.length}` : exact ? "Match found — this indicator is known malicious" : all.length ? `No exact match · ${all.length} related` : "Not in ThreatPulse's feeds (that is not proof it's safe)")));
+      kids.push(all.length ? el("div", { class: "list" }, all.slice(0, 50).map(iocRow)) : el("div", { class: "empty" }, IOCS.length ? "Nothing found." : "Indicators appear after the next refresh."));
+    }
     const news = DATA.news.filter(n => safeUrl(n.link) && (S.region === "global" || n.south_asia));
     kids.push(el("h3", { class: "sub" }, S.region === "sa" ? "South Asia headlines" : "Headlines"));
     kids.push(news.length ? el("div", { class: "list" }, news.slice(0, 15).map(n => el("div", { class: "v" },
       el("div", {}, ext(n.link, n.title)), el("div", { class: "r" }, el("small", {}, n.source)))))
       : el("div", { class: "empty" }, "No matching headlines right now."));
     $("intel").replaceChildren(...kids);
+  }
+
+  // ------------------------------------------------------------------ sources
+  const SOURCE_INFO = {
+    "CISA KEV": ["Confirmed exploited vulnerabilities", "Authoritative"], "NIST NVD": ["CVE details and CVSS", "Authoritative"],
+    "FIRST EPSS": ["Exploit probability", "Authoritative"], "CVE.org records (cvelistV5)": ["Vendor CVE records + CISA ADP/SSVC", "Authoritative"],
+    "Nuclei templates": ["Public scanner templates", "Community"], "ransomware.live": ["Ransomware leak-site claims", "Community tracker"],
+    "RansomLook": ["Ransomware leak-site claims", "Community tracker"], "Have I Been Pwned": ["Confirmed breaches", "Verified"],
+    "Dark-web leak reports": ["Researcher write-ups", "Claims"], "Breach news": ["Security news", "Media"], "News RSS": ["Security headlines", "Media"],
+    "abuse.ch ThreatFox": ["IOCs", "Community, curated"], "abuse.ch URLhaus": ["Malware URLs", "Community, curated"],
+    "abuse.ch MalwareBazaar": ["Malware hashes", "Community, curated"], "abuse.ch Feodo Tracker": ["Botnet C2 IPs", "Community, curated"],
+    "Outage checks": ["Vendor status pages", "Official"],
+  };
+  function renderSources() {
+    const rows = Object.entries(DATA.source_status || {});
+    const ok = rows.filter(([, v]) => v.ok).length;
+    $("sources").replaceChildren(
+      el("p", { class: "note" }, `${ok} of ${rows.length} feeds answered on the last refresh (${ago(DATA.generated)}). A failed feed keeps showing its last good data.`),
+      el("div", { class: "tblwrap" }, el("table", { class: "tbl" },
+        el("thead", {}, el("tr", {}, ["Feed", "Provides", "Type", "Last run", "Detail"].map(h => el("th", { scope: "col" }, h)))),
+        el("tbody", {}, rows.map(([k, v]) => {
+          const [what, kind] = SOURCE_INFO[k] || ["", ""];
+          const det = v.ok ? [v.records != null && `${v.records} records`, v.fetched != null && `${v.fetched} fetched, ${v.cached} cached`, v.seconds ? `${v.seconds}s` : ""].filter(Boolean).join(" · ") : (v.error || "failed");
+          return el("tr", {}, el("td", {}, k), el("td", {}, what), el("td", {}, kind),
+            el("td", {}, el("span", { class: v.ok ? "b ok" : "b hot" }, v.ok ? "OK" : "Failed")), el("td", {}, det));
+        })))),
+      el("p", { class: "fix" }, "Scores: CVSS, EPSS, SSVC and KEV are shown as published. The risk score is ThreatPulse's own. ",
+        ext("https://github.com/zac4sick/threatpulse/blob/main/docs/METHODOLOGY.md", "Read the methodology")));
   }
 
   // ------------------------------------------------------------------ trends
@@ -347,7 +474,7 @@
     $("tOut").className = "tile " + (outN ? "hot" : "good");
 
     // "Do this first": the P1 with the nearest CISA deadline, preferring your stack
-    const p1 = DATA.vulns.filter(v => v.priority === "P1");
+    const p1 = DATA.vulns.filter(v => v.kev || risk(v).category === "Critical");
     const pick = p1.filter(isWatched).sort((a, b) => (a.due || "9").localeCompare(b.due || "9"))[0]
       || p1.filter(v => v.due && daysFrom(v.due) >= -3).sort((a, b) => a.due.localeCompare(b.due))[0] || p1[0];
     $("first").replaceChildren(pick ? el("div", { class: "first" },
@@ -357,7 +484,7 @@
       el("button", { class: "btn primary", type: "button", onclick: () => jumpTo(pick.id) }, "See details")) : "");
 
     // counts on tabs
-    const cv = $("cVulns"); cv.textContent = DATA.vulns.filter(v => v.priority === "P1").length; cv.className = "count hot"; cv.title = "P1 items";
+    const cv = $("cVulns"); cv.textContent = DATA.vulns.filter(v => risk(v).category === "Critical").length; cv.className = "count hot"; cv.title = "Critical risk";
     const cr = $("cRansom"); cr.textContent = victims().length; cr.className = "count";
     const recent = breachItems().filter(b => daysFrom(b.date) >= -7).length;
     const cb = $("cBreach"); cb.textContent = recent || ""; cb.className = "count"; cb.title = "Reports in the last 7 days"; cb.hidden = !recent;
@@ -382,7 +509,7 @@
       el("span", { title: v.ok ? `OK (${v.seconds}s)` : "Failed on last refresh" }, el("i", { class: v.ok ? "" : "bad" }), k)));
   }
 
-  function renderAll() { renderBanner(); renderHero(); renderVulns(); fillGroups(); renderRansom(); renderBreaches(); renderOutages(); renderIntel(); renderTrends(); }
+  function renderAll() { renderBanner(); renderHero(); renderVulns(); fillGroups(); renderRansom(); renderBreaches(); renderOutages(); renderIntel(); renderTrends(); renderSources(); }
 
   // ------------------------------------------------------------------ navigation
   function show(tab, scroll) {
@@ -426,6 +553,9 @@
     $("bq").addEventListener("input", e => { S.bq = e.target.value.trim(); S.bLimit = 40; if (DATA) renderBreaches(); });
     $$(".bchip").forEach(c => c.addEventListener("click", () => { S.bkind = c.dataset.kind; S.bLimit = 40; if (DATA) renderBreaches(); }));
     $("moreB").addEventListener("click", () => { S.bLimit += 40; renderBreaches(); });
+    let iT;
+    $("iq").addEventListener("input", () => { clearTimeout(iT); iT = setTimeout(() => DATA && renderIntel(), 150); });
+    $("it").addEventListener("change", () => DATA && renderIntel());
 
     $$(".seg button").forEach(b => b.addEventListener("click", () => {
       S.region = b.dataset.region; store.set("tp-region", S.region);
