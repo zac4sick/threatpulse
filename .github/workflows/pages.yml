@@ -46,6 +46,11 @@ jobs:
           curl -fsS --proto '=https' --max-time 60 \
             "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/data/history.json" -o data/history.json \
             || echo "no previous history (first run)"
+          for f in health briefings; do
+            curl -fsS --proto '=https' --max-time 60 \
+              "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/data/$f.json" -o "data/$f.json" \
+              || echo "no previous $f.json (first run)"
+          done
 
       - name: Fetch, score and summarise
         env:   # secrets are scoped to this one step only
@@ -61,6 +66,8 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           WATCHLIST: ${{ vars.WATCHLIST }}
+          TELEGRAM_DIGEST: ${{ vars.TELEGRAM_DIGEST }}
+          DIGEST_HOUR_UTC: ${{ vars.DIGEST_HOUR_UTC }}
           WATCH_SITES: ${{ vars.WATCH_SITES }}
         run: python3 -m app.cli   # runs only code from this checkout; -I would hide the app package
 

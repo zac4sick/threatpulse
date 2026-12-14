@@ -17,6 +17,7 @@ import ipaddress
 import json
 import logging
 import re
+import time
 import urllib.parse
 from datetime import datetime, timedelta, timezone
 
@@ -180,10 +181,11 @@ def collect(http_get, http_post_json, http_post_form, auth_key: str | None, prev
     fresh: list[dict] = []
 
     def run(name, fn):
+        t0 = time.time()
         try:
             got = fn()
             fresh.extend(got)
-            status[name] = {"ok": True, "seconds": 0, "records": len(got)}
+            status[name] = {"ok": True, "seconds": round(time.time() - t0, 1), "records": len(got)}
         except Exception as e:
             code = getattr(e, "code", None)  # HTTP status, never the request (which carries the key)
             log.warning("IOC source %s failed: %s %s", name, type(e).__name__, code or "")

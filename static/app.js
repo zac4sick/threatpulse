@@ -53,11 +53,22 @@
     chip: "all", q: "", sort: "risk", vLimit: 20, rq: "", rg: "", rLimit: 60, bq: "", bkind: "all", bLimit: 40,
   };
   const watchList = () => $("watch").value.split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
+  // Watchlist (Phase 4): vendors live in the "My stack" field (tp-watch); other types in tp-watchlist.
+  const WL_TYPES = { vendor: "Vendor / product", cve: "CVE", group: "Ransomware group", country: "Country (2-letter)", sector: "Sector", domain: "Company or domain", keyword: "Keyword" };
+  const WL = (() => {
+    let o = {};
+    try { o = JSON.parse(store.get("tp-watchlist") || "{}") || {}; } catch { o = {}; }
+    const out = {};
+    for (const t of Object.keys(WL_TYPES)) out[t] = Array.isArray(o[t]) ? o[t].filter(x => typeof x === "string" && x.length <= 80).slice(0, 100) : [];
+    return out;
+  })();
+  const wlSave = () => store.set("tp-watchlist", JSON.stringify(Object.fromEntries(Object.entries(WL).filter(([t]) => t !== "vendor"))));
+  const wlNorm = (t, v) => { v = String(v).trim(); return t === "cve" || t === "country" ? v.toUpperCase() : v.toLowerCase(); };
   const isWatched = v => v.watch || watchList().some(w => `${v.vendor} ${v.product} ${v.title}`.toLowerCase().includes(w));
   const PR = { P1: 0, P2: 1, P3: 2, P4: 3 };
   const CATS = ["Critical", "High", "Medium", "Low", "Informational"];
   const risk = v => v.risk || { score: 0, category: "Informational", factors: [] };
-  const TABS = ["vulns", "ransomware", "breaches", "outages", "intel", "actors", "graph", "trends", "sources"];
+  const TABS = ["vulns", "briefing", "watch", "ransomware", "breaches", "outages", "intel", "actors", "graph", "trends", "sources"];
 
   // ------------------------------------------------------------------ vulnerabilities
   function vulnRows() {
@@ -627,6 +638,162 @@
     box.replaceChildren(...kids);
   }
 
+  // ------------------------------------------------------------------ briefing
+  let BRIEF = null, brLoading = null;
+  const B = { kind: "daily", idx: 0 };
+  function loadBriefings() {
+    if (brLoading) return brLoading;
+    brLoading = fetch("data/briefings.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : null).catch(() => null)
+      .then(j => { BRIEF = j || { daily: [], weekly: [] }; renderBriefing(); });
+    return brLoading;
+  }
+  function briefVulnRows(list) {
+    return el("div", { class: "list" }, list.map(v => el("div", { class: "v" },
+      el("div", {}, el("button", { class: "linkbtn grp", type: "button", onclick: () => jumpTo(v.id) }, v.title),
+        el("small", {}, [v.id, v.kev && "exploited", v.ransomware && "ransomware", v.due && `CISA deadline ${v.due}`].filter(Boolean).join(" · "))),
+      el("div", { class: "r" }, el("span", { class: "b risk " + (v.risk || "Informational") }, `${v.risk || "?"} · ${Math.round(v.score || 0)}`)))));
+  }
+  const pairList = (rows, fmt) => rows.length ? el("div", {}, rows.map(([k, n]) => el("div", { class: "hbar" }, el("span", {}, fmt ? fmt(k) : k), el("span", { class: "c" }, n)))) : el("p", { class: "fix" }, "None.");
+  function renderBriefing() {
+    $$(".bseg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.kind === B.kind)));
+    const box = $("brlist");
+    if (!BRIEF) { loadBriefings(); box.replaceChildren(el("div", { class: "sk" }), el("div", { class: "sk" })); return; }
+    const arr = BRIEF[B.kind] || [];
+    const sel = $("bdate");
+    sel.replaceChildren(...arr.map((b, i) => el("option", { value: String(i) }, B.kind === "daily" ? b.date : `${b.week} (to ${b.date})`)));
+    sel.value = String(Math.min(B.idx, Math.max(0, arr.length - 1)));
+    const b = arr[Number(sel.value) || 0];
+    if (!b) { box.replaceChildren(el("div", { class: "empty" }, "The first briefing appears after the next refresh.")); return; }
+    const c = b.counts || {};
+    const stat = (n, label, cls) => el("div", { class: "bstat " + (cls || "") }, el("b", {}, (n ?? 0).toLocaleString()), el("span", {}, label));
+    const sec = (title, body) => el("section", { class: "bsec" }, el("h3", { class: "sub" }, title), body);
+    const cmp = b.compare;
+    box.replaceChildren(
+      el("div", { class: "brief" },
+        el("div", { class: "bhead" },
+          el("div", {}, el("div", { class: "k" }, b.type === "daily" ? "Daily briefing" : `Weekly briefing · ${b.week}`),
+            el("h3", {}, b.type === "daily" ? `What changed in the last 24 hours` : "What happened this week"),
+            el("small", {}, `As of ${new Date(b.as_of).toLocaleString()} · built from the feeds on this site, no AI`)),
+          el("div", { class: "actions" },
+            el("button", { class: "btn", type: "button", onclick: () => copy(b.text || "", "briefing") }, "Copy as text"),
+            el("button", { class: "btn", type: "button", onclick: () => window.print() }, "Print / PDF"))),
+        el("div", { class: "bstats" },
+          stat(c.kev_new, "newly exploited", c.kev_new ? "hot" : ""), stat(c.critical_high_new, "new Critical/High"),
+          stat(c.claims, "ransomware claims", "warn"), stat(c.claims_south_asia, "South Asia claims"),
+          stat(c.breach_reports, "breach reports"), stat(c.iocs_new, "new indicators"), stat(c.outages_now, "services with issues", c.outages_now ? "warn" : "")),
+        el("div", { class: "takeaways" }, el("div", { class: "k" }, "Key takeaways"), el("ul", {}, (b.takeaways || []).map(t => el("li", {}, t)))),
+        el("div", { class: "bgrid" },
+          sec("Patch first: newly exploited", b.exploited.length ? briefVulnRows(b.exploited) : el("p", { class: "fix" }, "No new CISA KEV additions in this period.")),
+          sec("New Critical/High, not yet exploited", b.new_risky.length ? briefVulnRows(b.new_risky) : el("p", { class: "fix" }, "None in this period.")),
+          sec("Most active ransomware groups", pairList(b.top_groups)),
+          sec("Most targeted sectors", pairList(b.top_sectors)),
+          sec("Countries most claimed", pairList(b.top_countries, regionName)),
+          sec("South Asia", b.south_asia_claims.length ? el("div", { class: "list" }, b.south_asia_claims.map(x => el("div", { class: "v" },
+            el("div", {}, el("b", {}, x.victim), el("small", {}, `${regionName(x.country)} · ${x.date}`)),
+            el("div", { class: "r" }, el("button", { class: "linkbtn grp", type: "button", onclick: () => showGroup(x.group) }, x.group)))))
+            : el("p", { class: "fix" }, "No claims against South Asian organisations in this period.")),
+          sec("Breach and leak reports", b.breaches.length ? el("div", { class: "list" }, b.breaches.map(x => el("div", { class: "v" },
+            el("div", {}, safeUrl(x.link) ? ext(x.link, x.title) : x.title, el("small", {}, `${(KIND[x.kind] || [0, x.kind])[1]} · ${x.source} · ${x.date}`)))))
+            : el("p", { class: "fix" }, "None in this period.")),
+          sec("Malware families with new indicators", pairList(b.families)),
+          b.rising_groups && sec("Rising groups (7 days vs the 7 before)", b.rising_groups.length ? pairList(b.rising_groups.map(r => [r.group, `${r.last_7d} (${r.change >= 0 ? "+" : ""}${r.change})`])) : el("p", { class: "fix" }, "Needs two weeks of history.")),
+          b.connections && sec("Strongest connections", b.connections.length ? el("div", { class: "list" }, b.connections.map(x => el("div", { class: "v" },
+            el("div", {}, el("b", {}, x.label), x.title && ` · ${x.title}`, el("small", {}, `Sources: ${x.sources.join(", ")}${x.actors.length ? " · " + x.actors.join(", ") : ""}`)))))
+            : el("p", { class: "fix" }, "None yet.")),
+          cmp && sec("Compared with the week before", el("div", {}, [["claims", "Ransomware claims"], ["kev_new", "Exploited vulnerabilities"], ["iocs_new", "New indicators"]].map(([k, l]) =>
+            el("div", { class: "hbar" }, el("span", {}, l), el("span", { class: "c" }, `${cmp.this[k] ?? 0} vs ${cmp.prev[k] ?? 0}`))))),
+          b.outages.length > 0 && sec("Services with issues", el("div", { class: "list" }, b.outages.map(o => el("div", { class: "v" }, el("div", {}, el("b", {}, o.name), el("small", {}, o.detail || o.status))))))),
+        b.sources_failed && b.sources_failed.length > 0 && el("p", { class: "note" }, `Feeds that failed on the last run: ${b.sources_failed.join(", ")}. Their sections may be incomplete.`)));
+  }
+
+  // ------------------------------------------------------------------ watchlist
+  const LAST_KEY = "tp-watch-seen";
+  let lastSeen = store.get(LAST_KEY) || "";
+  function wlMatches() {
+    const out = [];
+    const has = t => WL[t].length > 0;
+    const vend = watchList();
+    for (const v of DATA.vulns) {
+      const hay = `${v.vendor} ${v.product} ${v.title}`.toLowerCase(), why = [];
+      vend.forEach(w => hay.includes(w) && why.push(`vendor "${w}"`));
+      WL.cve.forEach(w => w === v.id && why.push(w));
+      WL.keyword.forEach(w => hay.includes(w) && why.push(`keyword "${w}"`));
+      if (why.length) out.push({ kind: "vuln", when: v.first_seen || v.date, why, v });
+    }
+    if (has("group") || has("country") || has("sector") || has("domain") || has("keyword")) for (const c of DATA.ransomware) {
+      const vic = `${c.victim} ${c.domain || ""}`.toLowerCase(), why = [];
+      WL.group.forEach(w => w === c.group.toLowerCase() && why.push(`group "${w}"`));
+      WL.country.forEach(w => w === (c.country || "").toUpperCase() && why.push(regionName(w)));
+      WL.sector.forEach(w => (c.sector || "").toLowerCase().includes(w) && why.push(`sector "${w}"`));
+      WL.domain.forEach(w => vic.includes(w) && why.push(`company "${w}"`));
+      WL.keyword.forEach(w => vic.includes(w) && why.push(`keyword "${w}"`));
+      if (why.length) out.push({ kind: "claim", when: c.date, why, c });
+    }
+    if (has("domain") || has("keyword") || has("group")) for (const b of [...(DATA.breach_feed || []), ...(DATA.news || [])]) {
+      const hay = `${b.title} ${b.summary || ""}`.toLowerCase(), why = [];
+      [...WL.domain, ...WL.keyword, ...WL.group].forEach(w => hay.includes(w) && why.push(`"${w}"`));
+      if (why.length) out.push({ kind: "report", when: b.date, why, b });
+    }
+    const norm = w => { const t = Date.parse(w); return isNaN(t) ? "" : new Date(t).toISOString(); };
+    out.forEach(m => { m.iso = norm(m.when); m.isNew = !!lastSeen && m.iso > lastSeen; });
+    return out.sort((a, b) => (b.isNew - a.isNew) || b.iso.localeCompare(a.iso));
+  }
+  function renderWatchCount() {
+    if (!DATA) return;
+    const n = wlMatches().filter(m => m.isNew).length, c = $("cWatch");
+    c.textContent = n || ""; c.className = n ? "count hot" : "count"; c.title = n ? "New matches since your last visit to this tab" : "";
+  }
+  function renderWatch() {
+    const entries = Object.entries(WL).flatMap(([t, list]) => (t === "vendor" ? watchList() : list).map(v => [t, v]));
+    $("wlchips").replaceChildren(...(entries.length ? entries.map(([t, v]) => el("span", { class: "wchip" },
+      el("small", {}, WL_TYPES[t]), " ", el("b", {}, t === "country" ? `${v} · ${regionName(v)}` : v),
+      el("button", { class: "linkbtn", type: "button", "aria-label": `Remove ${v}`, onclick: () => wlRemove(t, v) }, "×")))
+      : [el("p", { class: "fix" }, "Nothing yet. Add the vendors you run, your company and suppliers, ransomware groups or countries you care about.")]));
+    if (!DATA) return;
+    const ms = wlMatches();
+    const nNew = ms.filter(m => m.isNew).length;
+    $("wlmeta").textContent = !entries.length ? "" : ms.length ? `${ms.length} match${ms.length === 1 ? "" : "es"} now${nNew ? ` · ${nNew} new since your last visit` : ""}` : "No matches right now.";
+    $("wlres").replaceChildren(...ms.slice(0, 80).map(m => {
+      const tag = m.isNew ? el("span", { class: "b hot" }, "New") : null, why = el("small", {}, `Matched ${m.why.join(", ")}`);
+      if (m.kind === "vuln") return el("div", { class: "v" }, el("div", {}, tag, " ", el("button", { class: "linkbtn grp", type: "button", onclick: () => jumpTo(m.v.id) }, m.v.title),
+        el("small", {}, `${m.v.id} · ${risk(m.v).category} ${Math.round(risk(m.v).score)}${m.v.kev ? " · exploited" : ""}`), why),
+        el("div", { class: "r" }, el("span", { class: "b risk " + risk(m.v).category }, risk(m.v).category)));
+      if (m.kind === "claim") return el("div", { class: "v" }, el("div", {}, tag, " ", el("span", { class: "b warn" }, "Ransomware claim"), " ", el("b", {}, m.c.victim),
+        el("small", {}, [m.c.date, regionName(m.c.country), m.c.sector].filter(Boolean).join(" · ")), why),
+        el("div", { class: "r" }, el("button", { class: "linkbtn grp", type: "button", onclick: () => showGroup(m.c.group) }, m.c.group)));
+      return el("div", { class: "v" }, el("div", {}, tag, " ", safeUrl(m.b.link) ? ext(m.b.link, m.b.title) : m.b.title, el("small", {}, `${m.b.source || ""} · ${m.b.date || ""}`), why));
+    }));
+  }
+  function wlAdd(t, raw) {
+    const vals = String(raw).split(",").map(v => wlNorm(t, v)).filter(v => v && v.length <= 80);
+    if (!vals.length) return;
+    if (t === "country" && vals.some(v => !/^[A-Z]{2}$/.test(v))) { toast("Use 2-letter country codes, e.g. LK"); return; }
+    if (t === "cve" && vals.some(v => !/^CVE-\d{4}-\d{4,7}$/.test(v))) { toast("Use the CVE-YYYY-NNNN format"); return; }
+    if (t === "vendor") { $("watch").value = [...new Set([...watchList(), ...vals])].join(", "); store.set("tp-watch", $("watch").value); }
+    else { WL[t] = [...new Set([...WL[t], ...vals])].slice(0, 100); wlSave(); }
+    $("wlv").value = "";
+    if (DATA) { renderVulns(); renderHero(); } renderWatch(); renderWatchCount();
+  }
+  function wlRemove(t, v) {
+    if (t === "vendor") { $("watch").value = watchList().filter(x => x !== v).join(", "); store.set("tp-watch", $("watch").value); }
+    else { WL[t] = WL[t].filter(x => x !== v); wlSave(); }
+    if (DATA) { renderVulns(); renderHero(); } renderWatch(); renderWatchCount();
+  }
+  function wlExport() {
+    const blob = new Blob([JSON.stringify({ threatpulse_watchlist: 1, ...WL, vendor: watchList() }, null, 2)], { type: "application/json" });
+    const a = el("a", { href: URL.createObjectURL(blob), download: "threatpulse-watchlist.json" });
+    document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+  function wlImport(file) {
+    if (!file || file.size > 100000) { toast("That file is too large"); return; }
+    file.text().then(txt => {
+      let o; try { o = JSON.parse(txt); } catch { toast("Not a watchlist file"); return; }
+      if (!o || o.threatpulse_watchlist !== 1) { toast("Not a ThreatPulse watchlist"); return; }
+      for (const t of Object.keys(WL_TYPES)) if (Array.isArray(o[t])) wlAdd(t, o[t].filter(x => typeof x === "string").join(","));
+      toast("Watchlist imported");
+    });
+  }
+
   // ------------------------------------------------------------------ sources
   const SOURCE_INFO = {
     "CISA KEV": ["Confirmed exploited vulnerabilities", "Authoritative"], "NIST NVD": ["CVE details and CVSS", "Authoritative"],
@@ -640,22 +807,44 @@
     "ransomware.live groups": ["Ransomware group profiles, TTPs", "Community tracker"],
     "Correlation engine": ["Evidence-backed links between the above", "Derived (ThreatPulse)"],
   };
+  let HEALTH = null, hLoading = null;
+  const HSTATE = { healthy: ["b ok", "Healthy"], degraded: ["b warn", "Degraded"], stale: ["b warn", "Stale"], failing: ["b hot", "Failing"],
+    down: ["b hot", "Down"], unknown: ["b", "Unknown"], retired: ["b", "Not used now"] };
+  function healthStrip(runs) {
+    const W = 168, H = 14, last = (runs || []).slice(-W), bw = W / Math.max(last.length, 24);
+    const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "hstrip", role: "img", "aria-label": "Recent runs: green ok, red failed" });
+    last.forEach((r, i) => { const rc = svg("rect", { x: i * bw, y: 0, width: Math.max(1, bw - 0.6), height: H, rx: 1, class: r[1] ? "okc" : "failc" }); rc.append(svg("title", {}, `${r[0].slice(0, 16).replace("T", " ")} UTC · ${r[1] ? "ok" : "failed"}${r[2] >= 0 ? ` · ${r[2]} records` : ""}`)); g.append(rc); });
+    return g;
+  }
   function renderSources() {
+    if (!HEALTH && !hLoading) hLoading = fetch("data/health.json", { cache: "no-cache" }).then(r => r.ok ? r.json() : null).catch(() => null)
+      .then(j => { HEALTH = j || { sources: {}, freshness: {} }; renderSources(); });
     const rows = Object.entries(DATA.source_status || {});
-    const ok = rows.filter(([, v]) => v.ok).length;
+    const hs = (HEALTH && HEALTH.sources) || {};
+    const bad = Object.entries(hs).filter(([, v]) => ["down", "failing", "stale", "degraded"].includes(v.state));
+    const fresh = Object.entries((HEALTH && HEALTH.freshness) || {});
+    const fmtAge = h => h == null ? "—" : h < 1 ? "under 1 h" : h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} days`;
     $("sources").replaceChildren(
-      el("p", { class: "note" }, `${ok} of ${rows.length} feeds answered on the last refresh (${ago(DATA.generated)}). A failed feed keeps showing its last good data.`),
+      el("div", { class: "overall " + (bad.length ? "warn" : "good") }, el("b", {}, bad.length ? `${bad.length} feed${bad.length === 1 ? " needs" : "s need"} attention` : "All feeds healthy"),
+        el("span", {}, ` · ${rows.filter(([, v]) => v.ok).length} of ${rows.length} answered on the last refresh (${ago(DATA.generated)}). A failing feed keeps showing its last good data.`)),
+      ...(fresh.length ? [el("h3", { class: "sub" }, "Data freshness · age of the newest item"),
+        el("div", { class: "grid" }, fresh.map(([k, v]) => el("div", { class: "svc " + (v.state === "stale" ? "degraded" : "") },
+          el("div", { class: "sh" }, el("b", {}, k), el("span", { class: v.state === "fresh" ? "b ok" : v.state === "stale" ? "b warn" : "b" }, v.state)),
+          el("small", {}, `Newest ${fmtAge(v.age_hours)} old · expected within ${fmtAge(v.expected_within_hours)}`))))] : []),
+      el("h3", { class: "sub" }, "Feed health · last 7 days"),
       el("div", { class: "tblwrap" }, el("table", { class: "tbl" },
-        el("thead", {}, el("tr", {}, ["Feed", "Provides", "Type", "Last run", "Detail"].map(h => el("th", { scope: "col" }, h)))),
+        el("thead", {}, el("tr", {}, ["Feed", "Provides", "State", "Uptime 7 d", "Recent runs", "Last success", "Detail"].map(h => el("th", { scope: "col" }, h)))),
         el("tbody", {}, rows.map(([k, v]) => {
-          const [what, kind] = SOURCE_INFO[k] || ["", ""];
-          const det = v.ok ? [v.records != null && `${v.records} records`, v.fetched != null && `${v.fetched} fetched, ${v.cached} cached`, v.seconds ? `${v.seconds}s` : ""].filter(Boolean).join(" · ") : (v.error || "failed");
-          return el("tr", {}, el("td", {}, k), el("td", {}, what), el("td", {}, kind),
-            el("td", {}, el("span", { class: v.ok ? "b ok" : "b hot" }, v.ok ? "OK" : "Failed")), el("td", {}, det));
+          const [what, kind] = SOURCE_INFO[k] || ["", ""], h = hs[k] || {}, st = HSTATE[h.state] || (v.ok ? HSTATE.healthy : HSTATE.failing);
+          const det = h.reason || (v.ok ? [v.records != null && `${v.records} records`, h.usual_seconds ? `usually ${h.usual_seconds}s` : ""].filter(Boolean).join(" · ") : (v.error || "failed"));
+          return el("tr", {}, el("td", {}, el("b", {}, k), el("br"), el("small", {}, kind)), el("td", {}, what),
+            el("td", {}, el("span", { class: st[0] }, st[1])), el("td", {}, h.uptime_7d != null ? `${h.uptime_7d}%` : "—"),
+            el("td", {}, h.runs ? healthStrip(h.runs) : "—"), el("td", {}, h.last_ok ? ago(h.last_ok) : "—"), el("td", {}, det));
         })))),
       el("p", { class: "fix" }, "Scores: CVSS, EPSS, SSVC and KEV are shown as published. The risk score is ThreatPulse's own. ",
         ext("https://github.com/zac4sick/threatpulse/blob/main/docs/METHODOLOGY.md", "Read the methodology")));
   }
+
 
   // ------------------------------------------------------------------ trends
   function columnChart(obj, label) {
@@ -829,7 +1018,8 @@
       el("span", { title: v.ok ? `OK (${v.seconds}s)` : "Failed on last refresh" }, el("i", { class: v.ok ? "" : "bad" }), k)));
   }
 
-  function renderAll() { renderBanner(); renderHero(); renderVulns(); fillGroups(); renderRansom(); renderBreaches(); renderOutages(); renderIntel(); renderTrends(); renderSources(); if (S.tab === "actors" || GROUPS) renderActors(); if (S.tab === "graph" || GRAPH) renderGraph(); if ($("xq").value) renderExposure(); }
+  function renderAll() { renderBanner(); renderHero(); renderVulns(); fillGroups(); renderRansom(); renderBreaches(); renderOutages(); renderIntel(); renderTrends(); renderSources(); if (S.tab === "actors" || GROUPS) renderActors(); if (S.tab === "graph" || GRAPH) renderGraph();
+    if (S.tab === "briefing" || BRIEF) renderBriefing(); renderWatch(); renderWatchCount(); if ($("xq").value) renderExposure(); }
 
   // ------------------------------------------------------------------ navigation
   function show(tab, scroll) {
@@ -842,6 +1032,8 @@
     });
     if (tab === "actors" && DATA) renderActors();
     if (tab === "graph" && DATA) renderGraph();
+    if (tab === "briefing" && DATA) renderBriefing();
+    if (tab === "watch" && DATA) { renderWatch(); lastSeen = new Date().toISOString(); store.set(LAST_KEY, lastSeen); setTimeout(renderWatchCount, 4000); }
     if (scroll) $("p-" + tab).scrollIntoView({ block: "start" });
   }
   function jumpTo(id) {
@@ -887,6 +1079,11 @@
     $$(".aseg button").forEach(b => b.addEventListener("click", () => { A.view = b.dataset.view; A.limit = 20; if (DATA) renderActors(); }));
     $("asa").addEventListener("click", () => { A.sa = !A.sa; if (DATA) renderActors(); });
     $("moreA").addEventListener("click", () => { A.limit += 20; renderActors(); });
+    $$(".bseg button").forEach(b => b.addEventListener("click", () => { B.kind = b.dataset.kind; B.idx = 0; renderBriefing(); }));
+    $("bdate").addEventListener("change", e => { B.idx = Number(e.target.value) || 0; renderBriefing(); });
+    $("wlform").addEventListener("submit", e => { e.preventDefault(); wlAdd($("wlt").value, $("wlv").value); });
+    $("wlexp").addEventListener("click", wlExport);
+    $("wlimp").addEventListener("change", e => { wlImport(e.target.files[0]); e.target.value = ""; });
     let gT;
     $("gq").addEventListener("input", () => { clearTimeout(gT); gT = setTimeout(() => DATA && renderGraph(), 150); });
     let xT;
@@ -895,12 +1092,12 @@
     $("iq").addEventListener("input", () => { clearTimeout(iT); iT = setTimeout(() => DATA && renderIntel(), 150); });
     $("it").addEventListener("change", () => DATA && renderIntel());
 
-    $$(".seg:not(.aseg) button").forEach(b => b.addEventListener("click", () => {
+    $$(".seg:not(.aseg):not(.bseg) button").forEach(b => b.addEventListener("click", () => {
       S.region = b.dataset.region; store.set("tp-region", S.region);
-      $$(".seg:not(.aseg) button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+      $$(".seg:not(.aseg):not(.bseg) button").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
       if (DATA) { renderHero(); fillGroups(); renderRansom(); renderBreaches(); renderIntel(); if (GROUPS) renderActors(); }
     }));
-    $$(".seg:not(.aseg) button").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.region === S.region)));
+    $$(".seg:not(.aseg):not(.bseg) button").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.region === S.region)));
 
     $("theme").addEventListener("click", () => {
       const root = document.documentElement;

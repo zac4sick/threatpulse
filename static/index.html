@@ -37,6 +37,8 @@
     </div>
     <nav class="tabs" aria-label="Sections">
       <a href="#vulns" data-tab="vulns">Vulnerabilities <span class="count" id="cVulns"></span></a>
+      <a href="#briefing" data-tab="briefing">Briefing</a>
+      <a href="#watch" data-tab="watch">Watchlist <span class="count" id="cWatch"></span></a>
       <a href="#ransomware" data-tab="ransomware">Ransomware <span class="count" id="cRansom"></span></a>
       <a href="#breaches" data-tab="breaches">Data breaches <span class="count" id="cBreach"></span></a>
       <a href="#outages" data-tab="outages">Outages <span class="count" id="cOut"></span></a>
@@ -197,6 +199,42 @@
     <div class="meta"><span id="acount" aria-live="polite"></span></div>
     <div id="alist"></div>
     <button class="btn more-btn" type="button" id="moreA" hidden>Show more</button>
+  </section>
+
+  <!-- Briefing -->
+  <section class="panel" id="p-briefing" aria-labelledby="h-briefing" hidden>
+    <div class="ph"><div><h2 id="h-briefing">Briefing</h2><p>A one-page summary of what changed, ready to read, copy or print. Built from the same feeds; no AI involved.</p></div></div>
+    <div class="tools">
+      <div class="seg bseg" role="group" aria-label="Briefing period">
+        <button type="button" data-kind="daily" aria-pressed="true">Daily</button>
+        <button type="button" data-kind="weekly" aria-pressed="false">Weekly</button>
+      </div>
+      <select id="bdate" aria-label="Choose a briefing from the archive"></select>
+    </div>
+    <div id="brlist"></div>
+  </section>
+
+  <!-- Watchlist -->
+  <section class="panel" id="p-watch" aria-labelledby="h-watch" hidden>
+    <div class="ph"><div><h2 id="h-watch">Watchlist</h2><p>Track what matters to you: your vendors, your company and suppliers, CVEs, ransomware groups, countries. Saved only in this browser.</p></div></div>
+    <form class="tools" id="wlform">
+      <select id="wlt" aria-label="What to watch">
+        <option value="vendor">Vendor / product</option><option value="domain">Company or domain</option><option value="cve">CVE</option>
+        <option value="group">Ransomware group</option><option value="country">Country (2-letter code)</option><option value="sector">Sector</option><option value="keyword">Keyword</option>
+      </select>
+      <label class="search"><span class="sr">Value to watch</span>
+        <input id="wlv" type="text" placeholder="e.g. fortinet · example.lk · CVE-2026-1234 · akira · LK" autocomplete="off" spellcheck="false" maxlength="200">
+      </label>
+      <button class="btn primary" type="submit">Add</button>
+    </form>
+    <div id="wlchips" class="wchips"></div>
+    <div class="actions wlio">
+      <button class="btn" type="button" id="wlexp">Export</button>
+      <label class="btn" for="wlimp">Import</label><input id="wlimp" type="file" accept="application/json,.json" class="sr">
+    </div>
+    <div class="meta"><span id="wlmeta" aria-live="polite"></span></div>
+    <div class="list" id="wlres"></div>
+    <p class="fix">Want these as Telegram alerts? Add the same entries to the repository's <code>WATCHLIST</code> variable (for example <code>fortinet, group:akira, country:LK, domain:example.lk</code>). See the README.</p>
   </section>
 
   <!-- Connections -->

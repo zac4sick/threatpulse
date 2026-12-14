@@ -15,7 +15,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 
-from . import actors, breaches as breach_feeds, correlate, enrich, iocs as ioc_feeds, scoring, uptime
+from . import actors, breaches as breach_feeds, correlate, enrich, watch as watchlist, iocs as ioc_feeds, scoring, uptime
 
 log = logging.getLogger("threatpulse.pipeline")
 UA = "ThreatPulse/1.0 (open-source threat dashboard)"
@@ -77,6 +77,8 @@ def _safe(name: str, fn, default, status: dict):
     try:
         out = fn()
         status[name] = {"ok": True, "seconds": round(time.time() - t, 1)}
+        if isinstance(out, (list, dict)):
+            status[name]["records"] = len(out)
         return out
     except Exception as e:  # one broken feed must never break the build
         log.warning("source %s failed: %s", name, e)
@@ -372,7 +374,7 @@ def build(prev: dict | None = None, env: dict | None = None, prev_iocs: list | N
     now = datetime.now(timezone.utc)
     status: dict[str, dict] = {}
     kev_days = int(env.get("KEV_DAYS", 30))
-    watch = [w.strip().lower() for w in env.get("WATCHLIST", "").split(",") if w.strip()]
+    watch = watchlist.parse(env.get("WATCHLIST", ""))["vendor"]  # typed entries are used for alerts only
 
     # Vulnerabilities ------------------------------------------------------
     kev_all = _safe("CISA KEV", fetch_kev, [], status)
@@ -567,10 +569,17 @@ def telegram_alert(cards: list[dict], token: str, chat_id: str) -> None:
             log.warning("telegram failed: %s", type(e).__name__)  # never log the token
 
 
+def telegram_send(text: str, token: str, chat_id: str) -> bool:
+    """Send one plain-text message (no parse_mode, so feed text cannot inject markup)."""
+    body = urllib.parse.urlencode({"chat_id": chat_id, "text": text[:4000], "disable_web_page_preview": "true"}).encode()
+    try:
+        urllib.request.urlopen(f"https://api.telegram.org/bot{token}/sendMessage", data=body, timeout=20)  # noqa: S310
+        return True
+    except Exception as e:
+        log.warning("telegram failed: %s", type(e).__name__)  # never log the token
+        return False
+
+
 def telegram_text(messages: list[str], token: str, chat_id: str) -> None:
     for text in messages[:10]:
-        body = urllib.parse.urlencode({"chat_id": chat_id, "text": text, "disable_web_page_preview": "true"}).encode()
-        try:
-            urllib.request.urlopen(f"https://api.telegram.org/bot{token}/sendMessage", data=body, timeout=20)  # noqa: S310
-        except Exception as e:
-            log.warning("telegram failed: %s", type(e).__name__)
+        telegram_send(text, token, chat_id)

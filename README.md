@@ -50,6 +50,20 @@ The **Threat actors** tab profiles ransomware groups with recent leak-site claim
 
 The **Connections** tab is an evidence-based graph linking CVEs, ransomware groups, ATT&CK groups, software, techniques, malware families and countries; every link shows its source and evidence, and nothing is inferred from timing. The Trends tab adds a year of daily history (claims, indicators, risk mix) and rising groups. Published as `data/graph.json` and `data/history.json`.
 
+## Briefings, watchlists and source health
+
+- **Briefing tab:** a daily (last 24 h) and weekly briefing built from the same feeds, with key takeaways, what to patch first, ransomware activity, South Asia, breach reports and malware. No AI: every sentence comes from counts and records, so it costs nothing and cannot invent facts. Copy as text or print to PDF; the last 30 daily and 12 weekly briefings are kept (`data/briefings.json`).
+- **Watchlist tab:** track vendors, CVEs, ransomware groups, countries, sectors, your company or suppliers, and keywords. Matches across vulnerabilities, leak-site claims and breach reports, with "new since your last visit". Saved only in your browser; export/import as JSON.
+- **Sources tab:** each feed's state (healthy, degraded, stale, failing, down), 7-day uptime, recent runs and the age of the newest item in each dataset (`data/health.json`).
+
+### Telegram (optional, all off unless you set them)
+
+| Repository variable | Effect |
+|---|---|
+| `WATCHLIST` | Alerts for **new** matches. Plain words match vendors; typed entries: `cve:CVE-2026-1234`, `group:akira`, `country:LK`, `sector:healthcare`, `domain:example.lk`, `keyword:…`. Matches are never written to the public site. |
+| `TELEGRAM_DIGEST` = `on` | Sends the daily briefing once a day, the weekly one on Mondays, and a message when a feed goes down (3 failed runs in a row) or recovers. |
+| `DIGEST_HOUR_UTC` | Hour (UTC) after which the digest is sent. Default `3` (08:30 in Sri Lanka). |
+
 ## Host free on GitHub Pages (recommended, no card needed)
 
 GitHub Actions runs the refresh every hour and publishes the site to GitHub Pages. Actions minutes are free for public repos.

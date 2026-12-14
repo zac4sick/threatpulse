@@ -405,3 +405,58 @@ def test_history_and_group_spellings():
     h = correlate.update_history(prev, now, {"x": {"2026-02-28": 4}}, [], [], [])
     assert "2025-01-01" not in h["days"] and h["days"]["2026-02-01"]["claims"] == 7     # >1 year dropped, older kept
     assert h["days"]["2026-02-28"]["claims"] == 4 and h["days"]["2026-03-01"]["risk"]["Critical"] == 0
+
+
+# ---------------------------------------------------------------- Phase 4
+def test_source_health_states():
+    from app import health
+    t0 = datetime(2026, 12, 14, 0, 0, tzinfo=timezone.utc)
+    h = None
+    for i in range(5):  # five good hourly runs, ~100 records, ~2 s
+        h = health.update(h, {"Feed": {"ok": True, "seconds": 2.0, "records": 100}}, t0 + timedelta(hours=i))
+    assert h["sources"]["Feed"]["state"] == "healthy" and h["sources"]["Feed"]["uptime_7d"] == 100
+    h1 = health.update(h, {"Feed": {"ok": True, "seconds": 2.0, "records": 0}}, t0 + timedelta(hours=5))
+    assert h1["sources"]["Feed"]["state"] == "degraded" and "nothing" in h1["sources"]["Feed"]["reason"]
+    h2 = h1
+    for i in range(3):
+        before = h2
+        h2 = health.update(h2, {"Feed": {"ok": False, "error": "HTTP 503"}}, t0 + timedelta(hours=6 + i))
+    assert h2["sources"]["Feed"]["state"] == "down" and h2["sources"]["Feed"]["fail_streak"] == 3
+    assert health.newly_down(before, h2) == [("Feed", "failed 3 runs in a row")]
+    assert health.newly_down(h2, h2) == []                       # alert once, not every hour
+    h3 = health.update(h2, {"Feed": {"ok": True, "seconds": 2.0, "records": 90}}, t0 + timedelta(hours=9))
+    assert health.recovered(h2, h3) == ["Feed"]
+    old = health.update(None, {"Feed": {"ok": True}}, t0 - timedelta(days=10))
+    assert len(health.update(old, {"Feed": {"ok": True}}, t0)["sources"]["Feed"]["runs"]) == 1  # 7-day window
+
+
+def test_briefings_and_digest_schedule(offline):
+    from app import briefing
+    d = pipeline.build({}, {"ABUSECH_AUTH_KEY": "k"})
+    now = datetime.now(timezone.utc)
+    day = briefing.daily(d, d["_iocs"], d["_history"], now)
+    assert day["counts"]["kev_new"] == 1 and day["exploited"][0]["id"] == "CVE-2026-0001"
+    assert "confirmed exploited" in day["takeaways"][0] and "CVE-2026-0001" in day["takeaways"][0]
+    wk = briefing.weekly(d, d["_iocs"], d["_history"], now)
+    text = briefing.to_text(wk, "https://example.test/#briefing")
+    assert text.startswith("ThreatPulse weekly briefing") and len(text) < 4000 and "<" not in text
+    arch = briefing.archive(None, day, wk)
+    arch2 = briefing.archive(arch, day, wk)                      # same day: replaced, not duplicated
+    assert len(arch2["daily"]) == 1 and len(arch2["weekly"]) == 1
+    monday_9 = datetime(2026, 12, 14, 3, 30, tzinfo=timezone.utc)
+    assert briefing.due({"sent": {}}, monday_9, 3) == (True, True)
+    assert briefing.due({"sent": {"daily": "2026-12-14", "weekly": "2026-W51"}}, monday_9, 3) == (False, False)
+    assert briefing.due({"sent": {}}, monday_9.replace(hour=2), 3) == (False, False)  # before the hour
+
+
+def test_watchlist_alerts_are_typed_and_new_only(offline):
+    from app import watch
+    w = watch.parse("fortinet, group:akira, country:lk, domain:example.lk, cve:cve-2026-0002, junk:x")
+    assert w["vendor"] == ["fortinet", "junk:x"] and w["country"] == ["LK"] and w["cve"] == ["CVE-2026-0002"]
+    first = pipeline.build({}, {})
+    data = dict(first)
+    data["ransomware"] = first["ransomware"] + [{"group": "akira", "victim": "Shop Example.lk", "country": "LK", "date": "2026-12-14"}]
+    hits = watch.new_hits(first, data, w)
+    assert len(hits) == 1 and "group 'akira'" in hits[0] and "country LK" in hits[0] and "domain 'example.lk'" in hits[0]
+    assert watch.new_hits(data, data, w) == []                    # already seen: no repeat
+    assert watch.new_hits({}, data, w) == []                      # first run: no flood

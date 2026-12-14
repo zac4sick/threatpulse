@@ -7,7 +7,9 @@ import logging
 import os
 from pathlib import Path
 
-from . import pipeline, uptime
+from datetime import datetime, timezone
+
+from . import briefing, health, pipeline, uptime, watch
 from .storage import Store
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
@@ -23,6 +25,13 @@ try:
     prev_actors = json.loads(actors_path.read_text()) if actors_path.exists() else None
 except ValueError:
     prev_actors = None
+def _load(path: Path):
+    try:
+        return json.loads(path.read_text()) if path.exists() else None
+    except ValueError:
+        return None
+
+
 hist_path = ioc_path.parent / "history.json"
 try:
     prev_history = json.loads(hist_path.read_text()) if hist_path.exists() else None
@@ -43,12 +52,41 @@ ioc_path.parent.mkdir(parents=True, exist_ok=True)
 ioc_path.write_text(json.dumps({"generated": data["generated"], "days": int(os.environ.get("IOC_DAYS", 7)),
                                 "count": len(all_iocs), "iocs": all_iocs}, ensure_ascii=False, separators=(",", ":")))
 
+# Phase 4: source health, briefings ------------------------------------------
+now = datetime.now(timezone.utc)
+health_path, brief_path = ioc_path.parent / "health.json", ioc_path.parent / "briefings.json"
+prev_health = _load(health_path)
+cur_health = health.update(prev_health, data["source_status"], now)
+cur_health["freshness"] = health.freshness(data, all_iocs, now)
+health_path.write_text(dump(cur_health))
+
+site = f"https://{os.environ.get('GITHUB_REPOSITORY_OWNER', 'zac4sick')}.github.io/{os.environ.get('GITHUB_REPOSITORY', '/threatpulse').split('/')[-1]}/"
+day_b = briefing.daily(data, all_iocs, history, now)
+week_b = briefing.weekly(data, all_iocs, history, now)
+for b in (day_b, week_b):
+    b["text"] = briefing.to_text(b, site + "#briefing")
+arch = briefing.archive(_load(brief_path), day_b, week_b)
+
 alerts = pipeline.new_p1(prev, data)
 token, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
 if token and chat:
     if alerts:
         pipeline.telegram_alert(alerts, token, chat)
     pipeline.telegram_text(uptime.changes(prev.get("outages"), data["outages"]), token, chat)
+    # watchlist matches (typed WATCHLIST entries); sent only to the owner, never published
+    pipeline.telegram_text(watch.new_hits(prev, data, watch.parse(os.environ.get("WATCHLIST", ""))), token, chat)
+    if os.environ.get("TELEGRAM_DIGEST", "").lower() in ("on", "1", "true", "yes"):
+        daily_due, weekly_due = briefing.due(arch, now, int(os.environ.get("DIGEST_HOUR_UTC") or 3))
+        if daily_due and pipeline.telegram_send(day_b["text"], token, chat):
+            arch["sent"]["daily"] = day_b["date"]
+        if weekly_due and pipeline.telegram_send(week_b["text"], token, chat):
+            arch["sent"]["weekly"] = week_b["week"]
+        down = [f"SOURCE DOWN: {n} ({why}). ThreatPulse keeps showing its last good data." for n, why in health.newly_down(prev_health, cur_health)]
+        up = [f"SOURCE RECOVERED: {n} is answering again." for n in health.recovered(prev_health, cur_health)]
+        pipeline.telegram_text(down + up, token, chat)
+brief_path.write_text(dump(arch))
 
 print("sources:", {k: v["ok"] for k, v in data["source_status"].items()})
 print("stats:", data["stats"], "| new P1:", len(alerts), "| IOCs stored:", len(all_iocs))
+print("health:", {k: v["state"] for k, v in cur_health["sources"].items() if v["state"] != "healthy"} or "all healthy",
+      "| briefing takeaways:", len(day_b["takeaways"]))

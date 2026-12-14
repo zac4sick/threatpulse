@@ -95,6 +95,14 @@ Duplicate group spellings across trackers ("the gentlemen" / "thegentlemen") are
 
 A daily series is kept for one year (`data/history.json`): claims per day (from the per-group claim history), new indicators per day, breach reports per day, and the daily count of Critical/High vulnerabilities. Days still inside a source's window are recomputed each run; older days are carried over unchanged. "Rising groups" compares the last 7 days with the 7 before and only appears once most of the last two weeks are recorded.
 
+## Briefings
+
+Daily = the last 24 hours; weekly = the last 7 days, compared with the 7 before using the stored history. Leak sites date claims by day only, so the daily claim count covers yesterday and today and says so. Briefings are deterministic templates over ThreatPulse's own data: no language model, no paid API, and feed text (titles) is length-capped and used only as plain text.
+
+## Source health
+
+Every run records, per feed: success or failure, record count and duration, kept for 7 days. States: **down** (3+ failures in a row), **failing** (last run failed), **stale** (no success for 24 h), **degraded** (answered with nothing where it usually returns records, or took over 3× its usual time and more than 10 s), else **healthy**. Data freshness separately checks the age of the newest item in each dataset against what is normal for it (e.g. indicators within 12 h, KEV additions within 10 days), because a feed can answer "OK" while serving data that has stopped updating.
+
 ## Exposure check
 
 The Data breaches tab checks a company name or domain against the ransomware claims, breach reports and Have I Been Pwned breaches ThreatPulse already holds. It runs entirely in your browser; nothing typed is sent anywhere. A miss only means ThreatPulse holds no matching record now.
