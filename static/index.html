@@ -6,7 +6,7 @@
 <title>ThreatPulse — what needs patching right now</title>
 <meta name="description" content="Free live threat-intel dashboard: actively exploited vulnerabilities, ransomware leak-site claims, service outages, breaches and how to fix them.">
 <meta name="theme-color" content="#0b0d10">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests; require-trusted-types-for 'script'; trusted-types 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.anthropic.com; base-uri 'none'; form-action 'none'; upgrade-insecure-requests; require-trusted-types-for 'script'; trusted-types 'none'">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%23ff4d4f'/%3E%3C/svg%3E">
 <script src="static/theme.js"></script>
@@ -37,6 +37,7 @@
     </div>
     <nav class="tabs" aria-label="Sections">
       <a href="#vulns" data-tab="vulns">Vulnerabilities <span class="count" id="cVulns"></span></a>
+      <a href="#ask" data-tab="ask">Ask</a>
       <a href="#briefing" data-tab="briefing">Briefing</a>
       <a href="#watch" data-tab="watch">Watchlist <span class="count" id="cWatch"></span></a>
       <a href="#ransomware" data-tab="ransomware">Ransomware <span class="count" id="cRansom"></span></a>
@@ -199,6 +200,35 @@
     <div class="meta"><span id="acount" aria-live="polite"></span></div>
     <div id="alist"></div>
     <button class="btn more-btn" type="button" id="moreA" hidden>Show more</button>
+  </section>
+
+  <!-- Assistant -->
+  <section class="panel" id="p-ask" aria-labelledby="h-ask" hidden>
+    <div class="ph"><div><h2 id="h-ask">Ask ThreatPulse</h2><p>Ask about a CVE, vendor, ransomware or APT group, indicator, technique or country. The built-in assistant is free and answers instantly from this site's data, with no AI.</p></div></div>
+    <div class="tools">
+      <div class="seg kseg" role="group" aria-label="Assistant mode">
+        <button type="button" data-mode="free" aria-pressed="true">Built-in (free)</button>
+        <button type="button" data-mode="claude" aria-pressed="false">Claude (your key)</button>
+      </div>
+      <button class="linkbtn" type="button" id="aclear">Clear conversation</button>
+    </div>
+    <div class="expo" id="akeybox" hidden>
+      <p><b>Optional: use Claude with your own Anthropic API key.</b> Your question and the ThreatPulse records that match it are sent to Anthropic, and Anthropic bills your account (a typical question costs well under one US cent with Haiku). The key stays in this browser and is sent only to api.anthropic.com; it is never stored on the site or in the repository.</p>
+      <form class="tools" id="akform" autocomplete="off">
+        <label class="search"><span class="sr">Anthropic API key</span><input id="akey" type="password" placeholder="sk-ant-…" autocomplete="off" spellcheck="false"></label>
+        <select id="amodel" aria-label="Model"><option value="claude-haiku-5-5">Claude Haiku 5.5 (cheapest)</option><option value="claude-sonnet-5-5">Claude Sonnet 5.5</option></select>
+        <button class="btn primary" type="submit">Save key</button>
+      </form>
+      <p class="fix"><label><input type="checkbox" id="akeep"> Remember on this device</label> · <span id="akstate"></span> <button class="linkbtn" type="button" id="akforget" hidden>Forget key</button></p>
+      <p class="fix">Safeguards: feed text that looks like instructions to an AI is removed before sending; data is fenced and marked untrusted; Claude has no tools or browsing; links in replies that were not in the source data are removed. Create and limit a key at console.anthropic.com.</p>
+    </div>
+    <form class="tools" id="aform" autocomplete="off">
+      <label class="search"><span class="sr">Your question</span>
+        <input id="aqin" type="text" placeholder="e.g. Is Fortinet affected? · Tell me about akira · CVE-2024-3400" maxlength="500" spellcheck="false">
+      </label>
+      <button class="btn primary" type="submit" id="asend">Ask</button>
+    </form>
+    <div id="alog" aria-live="polite"></div>
   </section>
 
   <!-- Briefing -->

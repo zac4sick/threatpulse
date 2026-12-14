@@ -64,6 +64,15 @@ The **Connections** tab is an evidence-based graph linking CVEs, ransomware grou
 | `TELEGRAM_DIGEST` = `on` | Sends the daily briefing once a day, the weekly one on Mondays, and a message when a feed goes down (3 failed runs in a row) or recovers. |
 | `DIGEST_HOUR_UTC` | Hour (UTC) after which the digest is sent. Default `3` (08:30 in Sri Lanka). |
 
+## Ask ThreatPulse (assistant)
+
+The **Ask** tab answers questions about CVEs, vendors, ransomware and APT groups, indicators, ATT&CK techniques, countries, outages and "what should I patch first?".
+
+- **Built-in (default, free):** a question router over the site's own data. Instant, no AI, nothing leaves the page, and every answer links to its source.
+- **Claude (optional, your key):** the same retrieval selects the matching records; they are screened for prompt-injection text, fenced as untrusted data and sent with your question to Anthropic using an API key you enter. The key stays in your browser. Typical cost per question with Claude Haiku is well under one US cent.
+
+Safeguards are described in [SECURITY.md](SECURITY.md) and implemented in `app/guard.py` (server-side summaries) and `static/app.js` (browser).
+
 ## Host free on GitHub Pages (recommended, no card needed)
 
 GitHub Actions runs the refresh every hour and publishes the site to GitHub Pages. Actions minutes are free for public repos.

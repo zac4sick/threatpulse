@@ -103,6 +103,12 @@ Daily = the last 24 hours; weekly = the last 7 days, compared with the 7 before 
 
 Every run records, per feed: success or failure, record count and duration, kept for 7 days. States: **down** (3+ failures in a row), **failing** (last run failed), **stale** (no success for 24 h), **degraded** (answered with nothing where it usually returns records, or took over 3× its usual time and more than 10 s), else **healthy**. Data freshness separately checks the age of the newest item in each dataset against what is normal for it (e.g. indicators within 12 h, KEV additions within 10 days), because a feed can answer "OK" while serving data that has stopped updating.
 
+## Assistant and AI
+
+The built-in assistant matches a question to one of: CVE, ATT&CK technique, indicator, named ransomware or ATT&CK group, country/region, briefing, patch priority, outages, or a keyword search across vulnerabilities, claims and breach reports. Answers are assembled from records with their sources. No model is involved.
+
+With the optional Claude mode, only the records the built-in step selected are sent (never the whole dataset), after prompt-injection screening; Claude is told to answer only from them, to treat them as untrusted, to keep claims labelled as allegations and PoCs as unverified, and not to invent URLs, versions or attribution. Its reply is shown next to the built-in answer it was given, so it can be checked.
+
 ## Exposure check
 
 The Data breaches tab checks a company name or domain against the ransomware claims, breach reports and Have I Been Pwned breaches ThreatPulse already holds. It runs entirely in your browser; nothing typed is sent anywhere. A miss only means ThreatPulse holds no matching record now.

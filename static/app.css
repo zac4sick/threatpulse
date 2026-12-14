@@ -435,3 +435,11 @@ details>summary{transition:color .15s}details>summary:hover{color:var(--ink)}
 #brlist .v small{display:block}
 .svc .sh{gap:8px}
 #wlform .search input{padding-left:12px}
+/* assistant */
+#aqin,#akey{padding-left:12px}
+.sugs{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.turn .aq{color:var(--muted);margin-bottom:8px}
+.turn .aa ul{margin:4px 0 0;padding-left:18px}.turn .aa li{margin:3px 0;line-height:1.5}
+.turn .atext{white-space:pre-wrap;line-height:1.55}
+.turn{margin-bottom:12px}
+.note.warn{border-color:var(--p2)}
