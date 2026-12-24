@@ -97,8 +97,15 @@ RL_GROUPS = [{"name": "akira", "altname": None, "added_date": "2023-04-26",
               "ttps": [{"tactic_name": "Initial Access", "techniques": [
                   {"technique_id": "T1133", "technique_name": "External Remote Services", "technique_details": "VPN creds"}]}],
               "tools": [{"CredentialTheft": ["Mimikatz"]}]}]
-RSS = (b"<rss><channel><item><title>Fortinet flaw CVE-2026-0001 exploited</title><link>https://news.example/a</link>"
-       b"<description>Attacks seen in Sri Lanka</description><pubDate>Sun, 08 Nov 2026</pubDate></item></channel></rss>")
+_RFC_NOW = datetime.now(timezone.utc).strftime("%a, %d %b %Y %H:%M:%S GMT")
+RSS = ("<rss><channel><item><title>Fortinet flaw CVE-2026-0001 exploited</title><link>https://news.example/a</link>"
+       f"<description>Attacks seen in Sri Lanka</description><pubDate>{_RFC_NOW}</pubDate></item></channel></rss>").encode()
+GNEWS_RSS = ("<rss><channel>"
+             f"<item><title>Hackers hijack WhatsApp accounts with fake invoices - Example Times</title><link>https://news.google.com/x1</link>"
+             f"<pubDate>{_RFC_NOW}</pubDate><source url='https://example.test'>Example Times</source></item>"
+             f"<item><title>Best pizza in town - Food Weekly</title><link>https://news.google.com/x2</link>"
+             f"<pubDate>{_RFC_NOW}</pubDate><source url='https://food.test'>Food Weekly</source></item>"
+             "</channel></rss>").encode()
 
 
 @pytest.fixture
@@ -129,7 +136,9 @@ def offline(monkeypatch):
             return json.dumps(ATTACK).encode()
         if "ransomware.live/v2/groups" in url:
             return json.dumps(RL_GROUPS).encode()
-        if "feed" in url:
+        if "news.google.com" in url:
+            return GNEWS_RSS
+        if "feed" in url or "rss" in url:
             return RSS
         raise OSError(f"unexpected url {url}")
 
@@ -487,3 +496,43 @@ def test_ai_summary_prompt_is_fenced_and_output_checked():
     assert good["what"] == "Lets attackers run code."
     with pytest.raises(ValueError):
         pipeline._parse_ai('{"what": "Patch now at https://evil.example", "who": "x", "prevent": []}', "m")
+
+
+
+# ---------------------------------------------------------------- news topics & alerts
+def test_news_sources_topics_and_alert_flood_guard(offline):
+    from app import news
+    first = pipeline.build({}, {})
+    feeds = {k: v for k, v in first["source_status"].items() if k.startswith(("News: ", "Search: "))}
+    assert len(feeds) == len(news.PUBLISHERS) + len(news.SEARCHES) and all(v["ok"] for v in feeds.values())
+    titles = [n["title"] for n in first["news"]]
+    assert "Hackers hijack WhatsApp accounts with fake invoices" in titles     # publisher suffix stripped
+    assert not any("pizza" in t for t in titles)                               # search results must match the topic
+    assert titles.count("Fortinet flaw CVE-2026-0001 exploited") == 1          # same story in 12 feeds: kept once
+    wa = next(n for n in first["news"] if "WhatsApp" in n["title"])
+    assert "account_takeover" in wa["topics"] and wa["source"] == "Example Times" and wa["via"].startswith("Search: ")
+    topics = news.alert_topics(None)
+    assert topics == {"account_takeover"} and news.alert_topics("off") == set()
+    assert news.topic_alerts({}, first["news"], topics) == []                  # first run: nothing
+    old = dict(first); old["news_version"] = 1
+    assert news.topic_alerts(old, first["news"], topics) == []                 # first run on the new format: nothing
+    prev = dict(first); prev["news"] = [n for n in first["news"] if "WhatsApp" not in n["title"]]
+    alerts = news.topic_alerts(prev, first["news"], topics)
+    assert len(alerts) == 1 and alerts[0].startswith("TOPIC ALERT · Messaging account takeover")
+    assert news.topic_alerts(first, first["news"], topics) == []               # already seen: no repeat
+
+
+def test_news_tagging_precision():
+    from app import news
+    assert "account_takeover" in news.tag("Police warn of GhostPairing WhatsApp scam")
+    assert "account_takeover" in news.tag("Two MNAs hit by SIM swap fraud")
+    assert news.tag("Decoy hard drive with GPS tracker found at hotspot") == []   # 'otp' inside a word
+    assert news.key("Big story - The Times") == news.key("Big story")
+
+
+def test_watchlist_matches_news(offline):
+    from app import watch
+    first = pipeline.build({}, {})
+    prev = dict(first); prev["news"] = []
+    hits = watch.new_hits(prev, first, watch.parse("keyword:whatsapp"))
+    assert any("keyword 'whatsapp'" in h for h in hits)

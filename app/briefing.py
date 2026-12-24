@@ -14,6 +14,10 @@ from datetime import datetime, timedelta, timezone
 
 KEEP_DAILY, KEEP_WEEKLY = 30, 12
 KIND_LABEL = {"confirmed": "Confirmed breach", "leak": "Leak report", "news": "News"}
+CAMPAIGN_TOPICS = {"account_takeover", "infostealer", "phishing_scam", "supply_chain", "apt"}
+TOPIC_LABEL = {"account_takeover": "Messaging account takeover", "infostealer": "Infostealers & session theft",
+               "phishing_scam": "Phishing & scams", "supply_chain": "Supply chain", "apt": "State-backed & APT",
+               "ransomware": "Ransomware", "exploited": "Exploited & zero-day", "breach": "Breaches & leaks", "ai": "AI security"}
 
 
 def _t(s, n=110) -> str:
@@ -45,6 +49,7 @@ def _window(data: dict, iocs: list[dict], history: dict, start: datetime, end: d
         if c.get("country"):
             countries[c["country"]] = countries.get(c["country"], 0) + 1
     reports = [b for b in data.get("breach_feed", []) if (b.get("date") or "") >= s_day and b.get("kind") in ("confirmed", "leak")]
+    stories = [n for n in data.get("news", []) if (n.get("ts") or "") >= s_iso and n.get("topics")]
     new_iocs = [i for i in iocs if (i.get("fs") or "") >= s_iso]
     fams = {}
     for i in new_iocs:
@@ -53,7 +58,7 @@ def _window(data: dict, iocs: list[dict], history: dict, start: datetime, end: d
     days = (history or {}).get("days", {})
     claims_hist = sum((v.get("claims") or 0) for d, v in days.items() if s_day <= d < end.strftime("%Y-%m-%d"))
     return {"kev_new": kev_new, "risky_new": risky_new, "claims": claims, "groups": groups, "sectors": sectors,
-            "countries": countries, "reports": reports, "iocs": new_iocs, "families": fams, "claims_hist": claims_hist}
+            "countries": countries, "reports": reports, "iocs": new_iocs, "stories": stories, "families": fams, "claims_hist": claims_hist}
 
 
 def _vuln_item(v: dict) -> dict:
@@ -80,6 +85,11 @@ def _common(w: dict, data: dict) -> dict:
         "breaches": [{"title": _t(b.get("title")), "kind": b.get("kind"), "source": _t(b.get("source"), 40),
                       "date": b.get("date", ""), "link": b.get("link", "")} for b in w["reports"]][:8],
         "families": _top(w["families"], 6),
+        "campaigns": [{"title": _t(n["title"], 120), "source": _t(n.get("source"), 40), "date": n.get("date", ""),
+                       "link": n.get("link", ""), "topics": [TOPIC_LABEL.get(t, t) for t in n["topics"] if t != "south_asia"]}
+                      for n in w["stories"] if set(n["topics"]) & CAMPAIGN_TOPICS][:10],
+        "topic_counts": {TOPIC_LABEL.get(k, k): v for k, v in sorted(
+            {t: sum(1 for n in w["stories"] if t in n["topics"]) for t in CAMPAIGN_TOPICS}.items(), key=lambda x: -x[1]) if v},
         "outages": [{"name": _t(s.get("name"), 50), "status": s["state"], "detail": _t(s.get("detail"), 80)} for s in outs][:8]
                    + [{"name": _t(s.get("name") or s.get("url"), 50), "status": "down", "detail": ""} for s in sites][:4],
     }
@@ -111,6 +121,11 @@ def _takeaways(b: dict, period: str, compare: dict | None = None) -> list[str]:
         out.append(f"{_plural(c['claims_south_asia'], 'claim')} against South Asian organisations: {names}.")
     if c["breach_reports"]:
         out.append(f"{_plural(c['breach_reports'], 'breach or leak report')}, for example: {b['breaches'][0]['title']}.")
+    ato = sorted((x for x in b.get("campaigns", []) if "Messaging account takeover" in x["topics"]),
+                 key=lambda x: "whatsapp" not in x["title"].lower())  # a WhatsApp headline makes the best example
+    if ato:
+        out.append(f"{_plural(len(ato), 'story', 'stories')} on WhatsApp/messaging account takeover, e.g. \"{ato[0]['title']}\" ({ato[0]['source']}). "
+                   "Check Linked Devices and turn on two-step verification.")
     if b["families"]:
         out.append(f"{c['iocs_new']:,} new malicious indicators; most active family: {b['families'][0][0]} ({b['families'][0][1]}).")
     if c["outages_now"]:
@@ -125,7 +140,7 @@ def _takeaways(b: dict, period: str, compare: dict | None = None) -> list[str]:
                 bits.append(f"{label} {'up' if pct > 0 else 'down'} {abs(pct)}%" if pct else f"{label} flat")
         if bits:
             out.append("Compared with the week before: " + "; ".join(bits) + ".")
-    return out[:7]
+    return out[:8]
 
 
 def daily(data: dict, iocs: list[dict], history: dict, now: datetime | None = None) -> dict:
@@ -172,6 +187,8 @@ def to_text(b: dict, site: str = "") -> str:
     lines += [f"• {t}" for t in b["takeaways"]]
     if b["exploited"]:
         lines += ["", "Patch first:"] + [f"- {v['id']} {v['title']} ({v['risk']} {v['score']:.0f})" for v in b["exploited"][:5]]
+    if b.get("campaigns"):
+        lines += ["", "Campaigns & scams:"] + [f"- {x['title']} ({x['source']})" for x in b["campaigns"][:4]]
     if b["breaches"]:
         lines += ["", "Breach / leak reports:"] + [f"- {x['title']}" for x in b["breaches"][:3]]
     if b.get("sources_failed"):

@@ -62,7 +62,14 @@ The **Connections** tab is an evidence-based graph linking CVEs, ransomware grou
 |---|---|
 | `WATCHLIST` | Alerts for **new** matches. Plain words match vendors; typed entries: `cve:CVE-2026-1234`, `group:akira`, `country:LK`, `sector:healthcare`, `domain:example.lk`, `keyword:…`. Matches are never written to the public site. |
 | `TELEGRAM_DIGEST` = `on` | Sends the daily briefing once a day, the weekly one on Mondays, and a message when a feed goes down (3 failed runs in a row) or recovers. |
+| `NEWS_ALERT_TOPICS` | Topics sent as Telegram alerts when a new story appears. Default `account_takeover`; options: `account_takeover, infostealer, phishing_scam, ransomware, exploited, breach, supply_chain, apt, ai, south_asia`; `off` disables. |
 | `DIGEST_HOUR_UTC` | Hour (UTC) after which the digest is sent. Default `3` (08:30 in Sri Lanka). |
+
+## News and topic alerts
+
+The **News** tab collects stories from 12 free publisher feeds (BleepingComputer, The Hacker News, SecurityWeek, The Record, Dark Reading, Krebs on Security, Security Affairs, Help Net Security, Malwarebytes Labs, Unit 42, Cisco Talos, Microsoft Security) plus Google News topic searches that catch police, fraud-helpline and regional warnings (messaging account takeover, SIM swap/OTP fraud, South Asia). Search results are kept only when their own title matches the topic. Stories are tagged by topic, de-duplicated across feeds and kept for 7 days; each feed's health shows on the Sources tab.
+
+**Topic alerts (Telegram):** new stories on 🔔 topics are sent even when there is no CVE. Default: *messaging account takeover* (WhatsApp/Telegram/Signal hijacking, GhostPairing, session theft, SIM swap). Change with the `NEWS_ALERT_TOPICS` variable (e.g. `account_takeover,infostealer,supply_chain`, or `off`). `WATCHLIST` entries such as `keyword:whatsapp` now match news too. At most 5 topic alerts per run, and none on the first run after an upgrade, so new feeds can't flood the chat.
 
 ## Ask ThreatPulse (assistant)
 

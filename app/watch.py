@@ -74,6 +74,16 @@ def new_hits(prev: dict, data: dict, w: dict) -> list[str]:
         if why and f"{c['group']}|{c.get('victim', '')}".lower() not in seen_c:
             out.append(f"WATCHLIST ({', '.join(why)}): ransomware group {c['group']} claims {c.get('victim', '')[:80]} "
                        f"({c.get('country', '')}, {c.get('date', '')}). A claim is not a confirmed breach.")
+    if prev.get("news_version") == 2:  # skip on the first run with the new feeds, so adding sources can't flood
+        seen_n = {n.get("key") or n.get("link") for n in prev.get("news", [])}
+        for n in data.get("news", []):
+            hay = f"{n.get('title', '')} {n.get('summary', '')}".lower()
+            why = [f"keyword '{t}'" for t in w["keyword"] if t in hay]
+            why += [f"vendor '{t}'" for t in w["vendor"] if t in hay]
+            why += [f"group '{t}'" for t in w["group"] if t in hay]
+            why += [f"domain '{t}'" for t in w["domain"] if t in hay]
+            if why and (n.get("key") or n.get("link")) not in seen_n:
+                out.append(f"WATCHLIST ({', '.join(why)}): {n.get('title', '')[:140]}\n{n.get('source', '')} · {n.get('link', '')}")
     seen_b = {b.get("link") for b in prev.get("breach_feed", [])}
     for b in data.get("breach_feed", []):
         why = _report_hits(b, w)

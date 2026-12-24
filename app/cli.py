@@ -9,7 +9,7 @@ from pathlib import Path
 
 from datetime import datetime, timezone
 
-from . import briefing, health, pipeline, uptime, watch
+from . import briefing, health, news, pipeline, uptime, watch
 from .storage import Store
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
@@ -75,6 +75,8 @@ if token and chat:
     pipeline.telegram_text(uptime.changes(prev.get("outages"), data["outages"]), token, chat)
     # watchlist matches (typed WATCHLIST entries); sent only to the owner, never published
     pipeline.telegram_text(watch.new_hits(prev, data, watch.parse(os.environ.get("WATCHLIST", ""))), token, chat)
+    # topic alerts: new stories on alert topics (default: messaging account takeover), no CVE needed
+    pipeline.telegram_text(news.topic_alerts(prev, data["news"], news.alert_topics(os.environ.get("NEWS_ALERT_TOPICS"))), token, chat)
     if os.environ.get("TELEGRAM_DIGEST", "").lower() in ("on", "1", "true", "yes"):
         daily_due, weekly_due = briefing.due(arch, now, int(os.environ.get("DIGEST_HOUR_UTC") or 3))
         if daily_due and pipeline.telegram_send(day_b["text"], token, chat):

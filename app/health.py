@@ -121,6 +121,9 @@ def freshness(data: dict, iocs: list[dict], now: datetime | None = None) -> dict
     ioc = max((i.get("fs", "") for i in iocs), default="")
     news_ts = []
     for n in data.get("news", []):
+        if n.get("ts"):
+            news_ts.append(n["ts"])
+            continue
         try:
             news_ts.append(parsedate_to_datetime(n.get("date", "")).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
         except (TypeError, ValueError):

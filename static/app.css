@@ -443,3 +443,7 @@ details>summary{transition:color .15s}details>summary:hover{color:var(--ink)}
 .turn .atext{white-space:pre-wrap;line-height:1.55}
 .turn{margin-bottom:12px}
 .note.warn{border-color:var(--p2)}
+/* news */
+#nlist .v small{display:block}
+.ntags{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.ntags .b{cursor:pointer;font-size:11px}
+.chip.alertchip[aria-pressed=false]{border-color:color-mix(in srgb,var(--p1) 50%,var(--line))}

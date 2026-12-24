@@ -95,6 +95,10 @@ Duplicate group spellings across trackers ("the gentlemen" / "thegentlemen") are
 
 A daily series is kept for one year (`data/history.json`): claims per day (from the per-group claim history), new indicators per day, breach reports per day, and the daily count of Critical/High vulnerabilities. Days still inside a source's window are recomputed each run; older days are carried over unchanged. "Rising groups" compares the last 7 days with the 7 before and only appears once most of the last two weeks are recorded.
 
+## News topics
+
+Stories are tagged by keyword patterns on their title and summary: messaging account takeover, infostealers and session theft, phishing and scams, ransomware, exploited and zero-day, breaches and leaks, supply chain, state-backed and APT, AI security, South Asia. Tags are a reading aid, not a verdict: a story can carry several, and a roundup article may be tagged by one item in it. Topic searches (Google News) are noisy, so a search result is kept only if its title itself matches the topic; publisher feeds are kept whole. The same story in several feeds is kept once (titles compared without publisher suffix and punctuation).
+
 ## Briefings
 
 Daily = the last 24 hours; weekly = the last 7 days, compared with the 7 before using the stored history. Leak sites date claims by day only, so the daily claim count covers yesterday and today and says so. Briefings are deterministic templates over ThreatPulse's own data: no language model, no paid API, and feed text (titles) is length-capped and used only as plain text.

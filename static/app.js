@@ -68,7 +68,7 @@
   const PR = { P1: 0, P2: 1, P3: 2, P4: 3 };
   const CATS = ["Critical", "High", "Medium", "Low", "Informational"];
   const risk = v => v.risk || { score: 0, category: "Informational", factors: [] };
-  const TABS = ["vulns", "ask", "briefing", "watch", "ransomware", "breaches", "outages", "intel", "actors", "graph", "trends", "sources"];
+  const TABS = ["vulns", "news", "ask", "briefing", "watch", "ransomware", "breaches", "outages", "intel", "actors", "graph", "trends", "sources"];
 
   // ------------------------------------------------------------------ vulnerabilities
   function vulnRows() {
@@ -402,8 +402,9 @@
       kids.push(all.length ? el("div", { class: "list" }, all.slice(0, 50).map(iocRow)) : el("div", { class: "empty" }, IOCS.length ? "Nothing found." : "Indicators appear after the next refresh."));
     }
     const news = DATA.news.filter(n => safeUrl(n.link) && (S.region === "global" || n.south_asia));
-    kids.push(el("h3", { class: "sub" }, S.region === "sa" ? "South Asia headlines" : "Headlines"));
-    kids.push(news.length ? el("div", { class: "list" }, news.slice(0, 15).map(n => el("div", { class: "v" },
+    kids.push(el("h3", { class: "sub" }, S.region === "sa" ? "South Asia headlines" : "Headlines"),
+      el("p", { class: "fix" }, "All stories, by topic, are in the ", el("a", { href: "#news" }, "News tab"), "."));
+    kids.push(news.length ? el("div", { class: "list" }, news.slice(0, 8).map(n => el("div", { class: "v" },
       el("div", {}, ext(n.link, n.title)), el("div", { class: "r" }, el("small", {}, n.source)))))
       : el("div", { class: "empty" }, "No matching headlines right now."));
     $("intel").replaceChildren(...kids);
@@ -655,6 +656,9 @@
   }
   const pairList = (rows, fmt) => rows.length ? el("div", {}, rows.map(([k, n]) => el("div", { class: "hbar" }, el("span", {}, fmt ? fmt(k) : k), el("span", { class: "c" }, n)))) : el("p", { class: "fix" }, "None.");
   function renderBriefing() {
+    let nT;
+    $("nq").addEventListener("input", e => { clearTimeout(nT); nT = setTimeout(() => { N.q = e.target.value.trim(); N.limit = 40; if (DATA) renderNews(); }, 150); });
+    $("moreN").addEventListener("click", () => { N.limit += 40; renderNews(); });
     $("aform").addEventListener("submit", e => { e.preventDefault(); ask(); });
     $$(".kseg button").forEach(b => b.addEventListener("click", () => { ASK.mode = b.dataset.mode; renderAsk(); }));
     $("akform").addEventListener("submit", e => {
@@ -804,6 +808,34 @@
     });
   }
 
+  // ------------------------------------------------------------------ news (topics, many sources)
+  const N = { topic: "all", q: "", limit: 40 };
+  const ALERT_TOPICS = new Set(["account_takeover"]);
+  function renderNews() {
+    const topics = DATA.news_topics || {};
+    const counts = {};
+    DATA.news.forEach(n => (n.topics || []).forEach(t => { counts[t] = (counts[t] || 0) + 1; }));
+    $("ntopics").replaceChildren(
+      el("button", { class: "chip", type: "button", "aria-pressed": String(N.topic === "all"), onclick: () => { N.topic = "all"; N.limit = 40; renderNews(); } }, `All · ${DATA.news.length}`),
+      ...Object.entries(topics).filter(([k]) => counts[k]).map(([k, label]) => el("button", { class: "chip" + (ALERT_TOPICS.has(k) ? " alertchip" : ""), type: "button",
+        "aria-pressed": String(N.topic === k), title: ALERT_TOPICS.has(k) ? "Sent to Telegram when a new story appears" : "",
+        onclick: () => { N.topic = k; N.limit = 40; renderNews(); } }, `${ALERT_TOPICS.has(k) ? "🔔 " : ""}${label} · ${counts[k]}`)));
+    const q = N.q.toLowerCase();
+    const rows = DATA.news.filter(n => safeUrl(n.link) && (S.region === "global" || n.south_asia) && (N.topic === "all" || (n.topics || []).includes(N.topic))
+      && (!q || `${n.title} ${n.summary || ""} ${n.source}`.toLowerCase().includes(q)));
+    const srcs = new Set(DATA.news.map(n => n.via ? "searches" : n.source));
+    $("ncount").textContent = `${Math.min(N.limit, rows.length)} of ${rows.length} stories · last 7 days · ${srcs.size} sources`;
+    $("moreN").hidden = rows.length <= N.limit;
+    $("nlist").replaceChildren(...(rows.length ? [el("div", { class: "list" }, rows.slice(0, N.limit).map(n => el("div", { class: "v" },
+      el("div", {},
+        (n.topics || []).filter(t => ALERT_TOPICS.has(t)).length ? el("span", { class: "b hot" }, "Alert topic") : null, " ",
+        ext(n.link, n.title),
+        el("small", {}, [n.source, n.via && "found by topic search", n.ts ? ago(n.ts) : n.date].filter(Boolean).join(" · ")),
+        (n.topics || []).length ? el("div", { class: "ntags" }, n.topics.map(t => el("button", { class: "b", type: "button", onclick: () => { N.topic = t; renderNews(); } }, topics[t] || t))) : null,
+        (n.cves || []).length ? el("small", {}, "Mentions ", n.cves.map((c, i) => [i ? ", " : "", DATA.vulns.some(v => v.id === c) ? el("button", { class: "linkbtn", type: "button", onclick: () => jumpTo(c) }, c) : c])) : null))))]
+      : [el("div", { class: "empty" }, "No stories match.")]));
+  }
+
   // ------------------------------------------------------------------ assistant (Phase 5)
   // Built-in mode: a question router over ThreatPulse's own data. Free, instant, no AI, nothing leaves the page.
   // Claude mode (optional): the same retrieval picks the matching records, which are screened for
@@ -950,17 +982,20 @@
       return out;
     }
     // 9. Vendor / product / keyword search across everything
-    const terms = ql.replace(/\b(is|are|am|we|i|my|our|the|a|an|any|affected|by|about|tell|me|what|whats|what's|new|for|in|on|of|with|vulnerab\w*|cves?|show|list|exposed|breach(es)?|leak(s|ed)?|ransomware|check|there|has|have|been)\b/g, " ").split(/\s+/).filter(w => w.length >= 3);
+    const terms = ql.replace(/[^a-z0-9.\- ]/g, " ").replace(/\b(news|stories|latest|recent|any|anything|is|are|am|we|i|my|our|the|a|an|any|affected|by|about|tell|me|what|whats|what's|new|for|in|on|of|with|vulnerab\w*|cves?|show|list|exposed|breach(es)?|leak(s|ed)?|ransomware|check|there|has|have|been)\b/g, " ").split(/\s+/).filter(w => w.length >= 3);
     if (terms.length) {
       const hit = t => terms.some(w => t.toLowerCase().includes(w));
       const vs = DATA.vulns.filter(v => hit(`${v.vendor} ${v.product} ${v.title}`)).sort((a, b) => risk(b).score - risk(a).score);
       const cl = DATA.ransomware.filter(c => hit(`${c.victim} ${c.domain || ""}`));
       const br = [...(DATA.breach_feed || []), ...(DATA.breaches || [])].filter(b => hit(`${b.title} ${b.domain || ""}`));
-      if (vs.length + cl.length + br.length) {
+      const nw = DATA.news.filter(n => hit(`${n.title} ${n.summary || ""}`));
+      if (vs.length + cl.length + br.length + nw.length) {
         out.title = `Results for "${terms.join(" ")}"`;
         if (vs.length) { out.lines.push(`${vs.length} vulnerabilit${vs.length === 1 ? "y" : "ies"}:`); vs.slice(0, 6).forEach(v => { out.lines.push(vLine(v)); out.records.push(vulnBrief(v)); }); }
         if (cl.length) { out.lines.push(`${cl.length} ransomware leak-site claim${cl.length === 1 ? "" : "s"} (allegations): ${cl.slice(0, 5).map(c => `${c.victim} by ${c.group} (${c.date})`).join("; ")}.`); out.records.push({ claims: cl.slice(0, 10).map(c => ({ victim: c.victim, group: c.group, date: c.date, country: c.country })) }); }
         if (br.length) { out.lines.push(`${br.length} breach report${br.length === 1 ? "" : "s"}: ${br.slice(0, 4).map(b => cleanT(b.title, 100)).join("; ")}.`); out.records.push({ breach_reports: br.slice(0, 8).map(b => ({ title: b.title, date: b.date || b.breach_date, source: b.source })) }); br.slice(0, 3).forEach(b => safeUrl(b.link) && out.sources.push([cleanT(b.title, 60), b.link])); }
+        if (nw.length) { out.lines.push(`${nw.length} news stor${nw.length === 1 ? "y" : "ies"} in the last 7 days:`); nw.slice(0, 6).forEach(n => { out.lines.push(`${cleanT(n.title, 140)} (${n.source}, ${n.date})`); out.records.push({ news: n.title, source: n.source, date: n.date, topics: n.topics }); safeUrl(n.link) && out.sources.push([cleanT(n.title, 50), n.link]); });
+          src("Open News tab", () => { location.hash = "#news"; show("news"); N.q = terms.join(" "); $("nq").value = N.q; renderNews(); }); }
         return out;
       }
     }
@@ -1045,7 +1080,7 @@
     if (!ASK.turns.length && DATA) {
       const ioc = (DATA.iocs || [])[0];
       const sug = ["What should I patch first?", "Summarise today", "What's happening in Sri Lanka?", `Tell me about ${(DATA.group_index || [{ name: "akira" }])[0].name}`,
-        `Is ${(DATA.vulns[0] || {}).vendor || "Microsoft"} affected?`, "Which groups use T1566?", ioc ? `Check ${defang(ioc.ioc)}` : "Is Slack down?"];
+        `Is ${(DATA.vulns[0] || {}).vendor || "Microsoft"} affected?`, "Which groups use T1566?", "Any WhatsApp hijacking news?", ioc ? `Check ${defang(ioc.ioc)}` : "Is Slack down?"];
       $("alog").replaceChildren(el("div", { class: "sugs" }, sug.map(t => el("button", { class: "chip", type: "button", onclick: () => { $("aqin").value = t.replace(/\[\.\]/g, "."); ask(); } }, t))));
     }
   }
@@ -1106,7 +1141,7 @@
       el("div", { class: "tblwrap" }, el("table", { class: "tbl" },
         el("thead", {}, el("tr", {}, ["Feed", "Provides", "State", "Uptime 7 d", "Recent runs", "Last success", "Detail"].map(h => el("th", { scope: "col" }, h)))),
         el("tbody", {}, rows.map(([k, v]) => {
-          const [what, kind] = SOURCE_INFO[k] || ["", ""], h = hs[k] || {}, st = HSTATE[h.state] || (v.ok ? HSTATE.healthy : HSTATE.failing);
+          const [what, kind] = SOURCE_INFO[k] || (k.startsWith("News: ") ? ["Security news", "Publisher feed"] : k.startsWith("Search: ") ? ["Topic search (Google News)", "Aggregator"] : ["", ""]), h = hs[k] || {}, st = HSTATE[h.state] || (v.ok ? HSTATE.healthy : HSTATE.failing);
           const det = h.reason || (v.ok ? [v.records != null && `${v.records} records`, h.usual_seconds ? `usually ${h.usual_seconds}s` : ""].filter(Boolean).join(" · ") : (v.error || "failed"));
           return el("tr", {}, el("td", {}, el("b", {}, k), el("br"), el("small", {}, kind)), el("td", {}, what),
             el("td", {}, el("span", { class: st[0] }, st[1])), el("td", {}, h.uptime_7d != null ? `${h.uptime_7d}%` : "—"),
@@ -1289,7 +1324,7 @@
       el("span", { title: v.ok ? `OK (${v.seconds}s)` : "Failed on last refresh" }, el("i", { class: v.ok ? "" : "bad" }), k)));
   }
 
-  function renderAll() { renderBanner(); renderHero(); renderVulns(); fillGroups(); renderRansom(); renderBreaches(); renderOutages(); renderIntel(); renderTrends(); renderSources(); if (S.tab === "actors" || GROUPS) renderActors(); if (S.tab === "graph" || GRAPH) renderGraph();
+  function renderAll() { renderBanner(); renderHero(); renderVulns(); fillGroups(); renderRansom(); renderBreaches(); renderOutages(); renderIntel(); renderTrends(); renderSources(); renderNews(); if (S.tab === "actors" || GROUPS) renderActors(); if (S.tab === "graph" || GRAPH) renderGraph();
     if (S.tab === "briefing" || BRIEF) renderBriefing(); renderWatch(); renderWatchCount();
     if (S.tab === "ask") renderAsk(); if ($("xq").value) renderExposure(); }
 
@@ -1352,6 +1387,9 @@
     $$(".aseg button").forEach(b => b.addEventListener("click", () => { A.view = b.dataset.view; A.limit = 20; if (DATA) renderActors(); }));
     $("asa").addEventListener("click", () => { A.sa = !A.sa; if (DATA) renderActors(); });
     $("moreA").addEventListener("click", () => { A.limit += 20; renderActors(); });
+    let nT;
+    $("nq").addEventListener("input", e => { clearTimeout(nT); nT = setTimeout(() => { N.q = e.target.value.trim(); N.limit = 40; if (DATA) renderNews(); }, 150); });
+    $("moreN").addEventListener("click", () => { N.limit += 40; renderNews(); });
     $("aform").addEventListener("submit", e => { e.preventDefault(); ask(); });
     $$(".kseg button").forEach(b => b.addEventListener("click", () => { ASK.mode = b.dataset.mode; renderAsk(); }));
     $("akform").addEventListener("submit", e => {

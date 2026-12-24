@@ -15,7 +15,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 
-from . import actors, breaches as breach_feeds, correlate, enrich, guard, watch as watchlist, iocs as ioc_feeds, scoring, uptime
+from . import actors, breaches as breach_feeds, correlate, enrich, guard, news as news_feeds, watch as watchlist, iocs as ioc_feeds, scoring, uptime
 
 log = logging.getLogger("threatpulse.pipeline")
 UA = "ThreatPulse/1.0 (open-source threat dashboard)"
@@ -30,10 +30,7 @@ RANSOMWARE_LIVE_URL = "https://api.ransomware.live/v2/recentvictims"
 RANSOMLOOK_URL = "https://www.ransomlook.io/api/recent/150"
 THREATFOX_URL = "https://threatfox-api.abuse.ch/api/v1/"
 HIBP_URL = "https://haveibeenpwned.com/api/v3/breaches"
-NEWS_FEEDS = {
-    "BleepingComputer": "https://www.bleepingcomputer.com/feed/",
-    "The Hacker News": "https://feeds.feedburner.com/TheHackersNews",
-}
+# Security news feeds and topic searches live in app/news.py
 
 # South Asia: ISO-3166 alpha-2 codes + names used to tag news
 SOUTH_ASIA = {
@@ -190,26 +187,6 @@ def fetch_hibp() -> list[dict]:
         "verified": bool(b.get("IsVerified")),
         "link": f"https://haveibeenpwned.com/PwnedWebsites#{urllib.parse.quote(b.get('Name', ''))}",
     } for b in rows[:15]]
-
-
-def fetch_news() -> list[dict]:
-    out = []
-    for name, url in NEWS_FEEDS.items():
-        root = ET.fromstring(http_get(url))
-        for it in root.iter("item"):
-            title = clean(it.findtext("title"), 200)
-            desc = clean(it.findtext("description"), 1000)
-            text = f"{title} {desc}"
-            out.append({
-                "title": title,
-                "link": (it.findtext("link") or "").strip(),
-                "source": name,
-                "date": (it.findtext("pubDate") or "")[:16],
-                "cves": sorted({c.upper() for c in CVE_RE.findall(text)}),
-                "south_asia": any(n.lower() in text.lower() for n in SOUTH_ASIA.values()),
-            })
-    seen: set[str] = set()  # the same story often appears in several feeds
-    return [n for n in out if not (n["title"].lower() in seen or seen.add(n["title"].lower()))]
 
 
 # --------------------------------------------------------------------------- scoring
@@ -395,7 +372,8 @@ def build(prev: dict | None = None, env: dict | None = None, prev_iocs: list | N
             cards[c["id"]] = c
 
     epss = _safe("FIRST EPSS", lambda: fetch_epss(sorted(cards)), {}, status)
-    news = _safe("News RSS", fetch_news, prev.get("news", []), status)
+    news = news_feeds.collect(lambda u: http_get(u, timeout=25), status, prev.get("news", []),
+                              int(env.get("NEWS_DAYS", 7)), CVE_RE)
     prev_cards = {c["id"]: c for c in prev.get("vulns", [])}
 
     # Enrichment: official CVE record (+ CISA ADP/SSVC), public PoC repos, Nuclei templates
@@ -537,7 +515,9 @@ def build(prev: dict | None = None, env: dict | None = None, prev_iocs: list | N
                   "confidence": i["c"], "first_seen": (i.get("fs") or "")[:16].replace("T", " "),
                   "sources": i["src"]} for i in all_iocs if i["c"] >= 75][:40],
         "ioc_types": ioc_sum["types"],
-        "news": news[:40],
+        "news": news,
+        "news_version": 2,
+        "news_topics": {k: t["label"] for k, t in news_feeds.TOPICS.items()},
         "outages": outages,
         "ransomware_hist": claim_hist,
         "correlations": correlate.top_correlations(graph),
